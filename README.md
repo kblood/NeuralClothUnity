@@ -4,9 +4,12 @@ An **unofficial, experimental** Unity 6.3 URP package based on TinyNeDO v3.
 It uses the separately trained 13,384-parameter multigrid network, not the official
 NeDO checkpoint. It is not affiliated with NVIDIA, Newton or the researchers.
 
-**Real-device numerical conformance passes: 46/46 upstream checks.** The sample's
-rendering and the player fallback/cleanup gates are still being verified. This is
-an untagged preview, not a production recommendation. No speed advantage is claimed.
+**Real-device numerical conformance passes: 46/46 upstream checks.** Sample
+rendering, no-compute fallback, Off and resource cleanup also pass in the D3D12
+validation player. This is an experimental package, not a production recommendation.
+No speed advantage is claimed.
+
+![Original CC0 sample cloth](Documentation~/sample.jpg)
 
 The v3 path includes vertex/triangle and edge/edge self-contact and DAT contact
 updates. Positions and normals remain on the GPU during normal rendering. Hard
@@ -20,8 +23,8 @@ In a Unity 6000.3 URP project, use Package Manager → Install package from git 
 https://github.com/kblood/NeuralClothUnity.git
 ```
 
-This currently follows main; a release tag will be provided after the remaining
-sample, fallback and fresh-project installation checks pass. Import **Cloth and
+This follows main; append `#<release-tag>` or `#<commit-sha>` to pin a version.
+Import **Cloth and
 animated capsules** from the package's Samples tab and open its scene. The sample
 uses an original procedural CC0 garment, with no game assets.
 
@@ -71,6 +74,20 @@ maximum first-frame position error is 0.145 mm. Later scene invariants also pass
 This is numerical conformance, not a pixel match or proof of arbitrary garment quality.
 There is no Windows exact-bit fingerprint baseline.
 
+The player also verifies TinyNeDO rendering, Null-device CPU fallback and Off,
+each for 180 frames. Disabling restores the original renderer and releases all
+solver GPU buffers. The sample uses 1,515,376 bytes of solver buffers. Contact
+diagnostics sample the actual drawn capsule mesh at vertices and triangle centres:
+in the captured test frame, 0/357 vertices and 0/640 centres are inside, with
+minimum clearances 11.69/10.00 mm. Capsule endpoint, radius and velocity input errors
+are zero. This single-frame check does not guarantee intersection-free motion.
+
+The initial screenshot misleadingly showed a capsule patch because it was taken
+before LateUpdate, pairing current obstacle geometry with the previous cloth
+step (10.17 mm vertex / 12.04 mm centre penetration). The validation capture now
+runs after the cloth's LateUpdate. No solver tuning, mesh refinement or collider
+inflation was used to obtain the corrected image.
+
 High-tier FP32 synchronized steps for the small reference scenes take roughly
 29–33 ms in these shared-PC runs, including GPU wait and position readback.
 That is **not a GPU timestamp or normal zero-readback frame cost**. Dispatch CPU
@@ -95,9 +112,15 @@ node Tools~/compile-shaders.mjs
 node Tools~/make-bindings.mjs
 node Tools~/prepare-test-project.mjs
 node Tools~/prepare-conformance.mjs
+node Tools~/prepare-validation-project.mjs --project=<new-directory-outside-this-repository> --revision=<published-40-character-sha>
 ```
 
-Build the independent `TestProject~` player using its editor CI method, then run
+`TestProject~` holds validation source/templates. Create the actual project outside
+the package repository with the last command, then build it using its editor CI
+method. The original nested local-file project had missing URP script links even
+after a fresh Library; the separate Git-installed project imports and builds
+correctly. The precise cause of that project import failure was not isolated.
+Run
 the player with `--conformance --output <directory>` on a real graphics device.
 `Tools~/player-run.mjs` is a private-desktop GPU-queue integration, not required to
 consume the package. `Tools~/compare-conformance.mjs` uses upstream's unchanged

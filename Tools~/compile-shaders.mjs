@@ -26,7 +26,7 @@ for (const [name, wgsl] of Object.entries(modules)) {
     const result = translate({ from: 'wgsl', to: 'hlsl', source: wgsl, writeOptions: { shaderModel: '6_0' } });
     const entries = result.reflection.entryPoints;
     for (const [entry, value] of Object.entries(entries)) if (!value.name) throw new Error(`${entry}: ${JSON.stringify(value)}`);
-    const header = '// SPDX-License-Identifier: Apache-2.0\n// Generated from pinned TinyNeDO; see NOTICE and Tools~/compile-shaders.mjs.\n#pragma use_dxc\n'
+    const header = '// SPDX-License-Identifier: Apache-2.0\n// Generated from pinned TinyNeDO; see NOTICE and Tools~/compile-shaders.mjs.\n#pragma only_renderers d3d11\n#pragma use_dxc\n'
       + Object.values(entries).map(v => `#pragma kernel ${v.name}`).join('\n') + '\n';
     const bindings = {};
     for (const match of result.code.matchAll(/(?:cbuffer|(?:RW)?ByteAddressBuffer) (\w+) : register\(([but])(\d+)(?:, space(\d+))?\)/g))

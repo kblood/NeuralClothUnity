@@ -13,3 +13,5 @@ TestResults~.meta
 AGENTS.local.md
 TestProject~/Assets/Demo/
 TestProject~/Assets/Generated/
+TestProject~/Library-before-srp-reimport/
+TestProject~/Assets/UniversalRenderPipelineGlobalSettings*.asset*

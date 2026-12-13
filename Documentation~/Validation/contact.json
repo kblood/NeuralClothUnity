@@ -1,0 +1,38 @@
+{
+    "vertexSamples": 357,
+    "triangleCentreSamples": 640,
+    "verticesInside": 0,
+    "centresInside": 0,
+    "minimumVertexSignedDistance": 0.011691548861563206,
+    "minimumCentreSignedDistance": 0.009995399974286557,
+    "solverRadius": 0.20999999344348908,
+    "expectedRadius": 0.20999999344348908,
+    "endpointError": 0.0,
+    "radiusError": 0.0,
+    "velocityError": 0.0,
+    "solverA": {
+        "x": 0.014501109719276429,
+        "y": 0.60999995470047,
+        "z": -0.014718843623995781
+    },
+    "solverB": {
+        "x": 0.014501109719276429,
+        "y": 1.190000057220459,
+        "z": -0.014718843623995781
+    },
+    "solverVelocity": {
+        "x": 0.30563095211982729,
+        "y": 0.0,
+        "z": -0.09008058160543442
+    },
+    "expectedVelocity": {
+        "x": 0.30563095211982729,
+        "y": 0.0,
+        "z": -0.09008058160543442
+    },
+    "visibleScale": {
+        "x": 0.41999998688697817,
+        "y": 0.5,
+        "z": 0.41999998688697817
+    }
+}

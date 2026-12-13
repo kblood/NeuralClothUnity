@@ -1,0 +1,10 @@
+{
+    "backend": "Skinned",
+    "reason": "Cloth disabled.",
+    "gpu": "NVIDIA GeForce RTX 3080 Ti",
+    "graphicsApi": "Direct3D12",
+    "gpuBufferBytes": 0,
+    "frames": 180,
+    "restoredSourceRenderer": true,
+    "buffersAfterDisable": 0
+}

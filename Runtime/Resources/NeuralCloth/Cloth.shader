@@ -11,6 +11,7 @@ Shader "NeuralCloth/Cloth"
             Cull Off
             HLSLPROGRAM
             #pragma target 5.0
+            #pragma only_renderers d3d11
             #pragma vertex Vert
             #pragma fragment Frag
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"

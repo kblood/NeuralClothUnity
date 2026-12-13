@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 #pragma kernel BuildNormals
+#pragma only_renderers d3d11
 ByteAddressBuffer _Positions;
 ByteAddressBuffer _Faces;
 ByteAddressBuffer _FaceRow;

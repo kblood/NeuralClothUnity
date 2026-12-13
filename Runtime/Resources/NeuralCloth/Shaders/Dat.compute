@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // Generated from pinned TinyNeDO; see NOTICE and Tools~/compile-shaders.mjs.
+#pragma only_renderers d3d11
 #pragma use_dxc
 #pragma kernel dat_commit_scale
 #pragma kernel dat_apply_pred

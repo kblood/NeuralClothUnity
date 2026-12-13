@@ -6,9 +6,12 @@ import path from 'node:path';
 import os from 'node:os';
 if(process.env.OPENCITY_LOCK_HELD!=='1')throw new Error('Use gpu-run.mjs --local');
 const root=fileURLToPath(new URL('../',import.meta.url));
-const executable=process.argv.find(a=>a.startsWith('--player='))?.slice(9)??path.join(root,'TestProject~/Builds/win64/NeuralCloth.exe');
+const executable=process.argv.find(a=>a.startsWith('--player='))?.slice(9);
+if(!executable)throw new Error('Supply --player=<independent validation executable>');
 if(!fs.existsSync(executable))throw new Error('Build the independent validation player first');
-for(const mode of ['conformance','component','nocompute','off']){
+const modes=process.argv.find(a=>a.startsWith('--modes='))?.slice(8).split(',')??['conformance','component','nocompute','off'];
+if(!modes.length||modes.some(m=>!['conformance','component','nocompute','off'].includes(m)))throw new Error('Invalid player modes');
+for(const mode of modes){
   const resultRoot=path.join(root,'TestResults~');fs.mkdirSync(resultRoot,{recursive:true});
   const out=path.join(resultRoot,'unity-'+mode);
   if(fs.existsSync(out)){

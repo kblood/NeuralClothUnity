@@ -1,0 +1,10 @@
+{
+    "backend": "CpuFallback",
+    "reason": "Compute unavailable; basic CPU edge cloth.",
+    "gpu": "Null Device",
+    "graphicsApi": "Null",
+    "gpuBufferBytes": 0,
+    "frames": 180,
+    "restoredSourceRenderer": true,
+    "buffersAfterDisable": 0
+}

@@ -10,6 +10,8 @@ const patterns=[
   /(?:^|[\s"'=])(?:[A-Za-z]:[\\/]|\\\\[A-Za-z0-9.-]+\\)/m,
   /\/(?:Users|home)\/[^\s/]+/,
   /(?:github_pat_|ghp_)[A-Za-z0-9_]{20,}|-----BEGIN [A-Z ]*PRIVATE KEY-----/,
+  /\b(?:10\.\d{1,3}\.\d{1,3}\.\d{1,3}|192\.168\.\d{1,3}\.\d{1,3}|172\.(?:1[6-9]|2\d|3[01])\.\d{1,3}\.\d{1,3})\b/,
+  /\b(?:DESKTOP|LAPTOP)-[A-Z0-9]{5,}\b/i,
 ];
 for(const path of git('ls-files','-z').toString().split('\0').filter(Boolean)){
   const bytes=git('show',':'+path);if(bytes.includes(0))continue;

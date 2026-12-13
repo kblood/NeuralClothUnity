@@ -10,6 +10,17 @@ public sealed class ValidationPlayer : MonoBehaviour
 {
     private readonly System.Collections.Generic.List<string> errors = new System.Collections.Generic.List<string>();
     private string activeOutput;
+    private Action afterUpdate;
+    private Vector3 previousCentre;
+    public void AfterClothUpdate()
+    {
+        var simulation=GetComponent<ClothDemo>().Simulation;
+        if(simulation && simulation.colliders.Length>0)
+        {
+            if(afterUpdate!=null){var action=afterUpdate;afterUpdate=null;action();}
+            previousCentre=simulation.colliders[0].transform.TransformPoint(simulation.colliders[0].center);
+        }
+    }
     private void CaptureError(string condition,string trace,LogType type)
     {
         if ((type!=LogType.Exception&&type!=LogType.Error)||errors.Count>=10) return;
@@ -72,7 +83,15 @@ public sealed class ValidationPlayer : MonoBehaviour
             gpu = SystemInfo.graphicsDeviceName, graphicsApi = SystemInfo.graphicsDeviceType.ToString(), gpuBufferBytes = sim.BufferBytes, frames = 180 };
         if (SystemInfo.graphicsDeviceType != UnityEngine.Rendering.GraphicsDeviceType.Null)
         {
-            CaptureOffscreen(output);
+            if(sim.Backend==NeuralCloth.ClothBackend.TinyNedoV3)
+                File.WriteAllText(Path.Combine(output,"contact-before-late-update.json"),JsonUtility.ToJson(ContactProbe.Measure(sim,previousCentre),true));
+            bool captured=false;
+            afterUpdate=()=>{
+                if(sim.Backend==NeuralCloth.ClothBackend.TinyNedoV3)
+                    File.WriteAllText(Path.Combine(output,"contact.json"),JsonUtility.ToJson(ContactProbe.Measure(sim,previousCentre),true));
+                CaptureOffscreen(output);captured=true;
+            };
+            while(!captured)yield return null;
         }
         var source = sim.GetComponent<Renderer>(); sim.enabled = false; yield return null;
         result.restoredSourceRenderer = source.enabled; result.buffersAfterDisable = sim.BufferBytes;

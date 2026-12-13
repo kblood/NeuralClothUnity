@@ -26,7 +26,8 @@ Build tool: naga-wasm 31.1.0, https://github.com/kekkon-nexus/naga-wasm
 MIT OR Apache-2.0; this project elects Apache-2.0. Licence retained in
 ThirdParty~/Naga/LICENSE-APACHE. It is a build-only dependency, not a Unity runtime
 dependency. Compiler version and source/output hashes accompany the generated
-shaders. Explicit WGSL register/group annotations are removed so Unity assigns
+shaders. D3D-only compilation guards select the initially supported GPU backend.
+Explicit WGSL register/group annotations are removed so Unity assigns
 its own resource layout. The real D3D12 player passes the upstream v3 goldens.
 
 Neural Deformable Optimizer (NeDO), by Jingyu Zhou, Chenyang Zhou, Junjie Cao,

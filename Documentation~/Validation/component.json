@@ -1,0 +1,10 @@
+{
+    "backend": "TinyNedoV3",
+    "reason": "",
+    "gpu": "NVIDIA GeForce RTX 3080 Ti",
+    "graphicsApi": "Direct3D12",
+    "gpuBufferBytes": 1515376,
+    "frames": 180,
+    "restoredSourceRenderer": true,
+    "buffersAfterDisable": 0
+}
