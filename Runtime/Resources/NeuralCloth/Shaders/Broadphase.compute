@@ -23,15 +23,15 @@ struct CheckParams {
     uint _p2_;
 };
 
-cbuffer sp : register(b0) { ScanParams sp; }
-RWByteAddressBuffer data : register(u1);
-RWByteAddressBuffer block_sums : register(u2);
+cbuffer sp { ScanParams sp; }
+RWByteAddressBuffer data;
+RWByteAddressBuffer block_sums;
 groupshared uint wsum[256];
-cbuffer cp : register(b3) { CheckParams cp; }
-RWByteAddressBuffer pair_counts : register(u4);
-RWByteAddressBuffer vt_table : register(u5);
-RWByteAddressBuffer ee_table : register(u6);
-RWByteAddressBuffer args : register(u7);
+cbuffer cp { CheckParams cp; }
+RWByteAddressBuffer pair_counts;
+RWByteAddressBuffer vt_table;
+RWByteAddressBuffer ee_table;
+RWByteAddressBuffer args;
 
 void set_args(uint i, uint x_1)
 {

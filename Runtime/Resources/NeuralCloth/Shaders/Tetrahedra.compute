@@ -11,12 +11,12 @@ struct TetParams {
 
 static const float GRAD_FIX_LIMIT = 16777216.0;
 
-cbuffer tp : register(b0) { TetParams tp; }
-ByteAddressBuffer tets : register(t1);
-ByteAddressBuffer tet_dm_inv : register(t2);
-ByteAddressBuffer tet_mat : register(t3);
-ByteAddressBuffer candidate : register(t4);
-RWByteAddressBuffer grad_acc : register(u5);
+cbuffer tp { TetParams tp; }
+ByteAddressBuffer tets;
+ByteAddressBuffer tet_dm_inv;
+ByteAddressBuffer tet_mat;
+ByteAddressBuffer candidate;
+RWByteAddressBuffer grad_acc;
 
 uint naga_f2u32(float value) {
     return uint(clamp(value, 0.0, 4294967000.0));

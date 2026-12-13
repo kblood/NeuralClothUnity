@@ -2,7 +2,7 @@
   "name": "com.kblood.neuralcloth",
   "version": "0.1.0-preview.1",
   "displayName": "Neural Cloth",
-  "description": "Unofficial Unity implementation of the TinyNeDO v3 neural cloth optimizer. Experimental; GPU validation pending.",
+  "description": "Unofficial experimental TinyNeDO v3 cloth with self-contact, quality tiers and CPU fallback. D3D12 numerical conformance verified.",
   "unity": "6000.3",
   "author": "kblood",
   "license": "Apache-2.0",

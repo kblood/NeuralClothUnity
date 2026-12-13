@@ -28,10 +28,16 @@ for (const [name, wgsl] of Object.entries(modules)) {
     for (const [entry, value] of Object.entries(entries)) if (!value.name) throw new Error(`${entry}: ${JSON.stringify(value)}`);
     const header = '// SPDX-License-Identifier: Apache-2.0\n// Generated from pinned TinyNeDO; see NOTICE and Tools~/compile-shaders.mjs.\n#pragma use_dxc\n'
       + Object.values(entries).map(v => `#pragma kernel ${v.name}`).join('\n') + '\n';
-    const text = header + result.code;
+    const bindings = {};
+    for (const match of result.code.matchAll(/(?:cbuffer|(?:RW)?ByteAddressBuffer) (\w+) : register\(([but])(\d+)(?:, space(\d+))?\)/g))
+      bindings[`${match[4] ?? 0}:${match[3]}`] = { name:match[1],constant:match[2]==='b' };
+    // Unity generates its own root signature. WGSL group register spaces are not
+    // Unity binding slots: retaining them makes DX12 PSO creation fail at runtime.
+    // Preserve the name/group map above, then let Unity allocate every register.
+    const text = header + result.code.replace(/\s*:\s*register\([^)]*\)/g,'');
     fs.writeFileSync(new URL(`${name}.compute`, output), text);
     manifest.modules[name] = { sourceSha256: createHash('sha256').update(wgsl).digest('hex'),
-      outputSha256: createHash('sha256').update(text).digest('hex'), entries };
+      outputSha256: createHash('sha256').update(text).digest('hex'), entries, bindings };
     console.log(name, Object.keys(entries).length, 'entry points translated');
   } catch (e) { failed = true; console.error(name, e.formatted ?? e.stack); }
 }

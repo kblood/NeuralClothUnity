@@ -18,5 +18,5 @@ for(const expected of browser.samples){
   maxAbsoluteMetres=Math.max(maxAbsoluteMetres,max);rows.push({frame:expected.frame,maxAbsoluteMetres:max,rmsMetres:Math.sqrt(rms/count)});
 }
 const result={pass:failures===0,failures,tolerance,maxAbsoluteMetres,snapshots:rows};
-fs.writeFileSync(new URL('../test-results/parity.json',import.meta.url),JSON.stringify(result,null,2));
+fs.writeFileSync(new URL('../TestResults~/parity.json',import.meta.url),JSON.stringify(result,null,2));
 console.log(JSON.stringify(result,null,2));if(failures)process.exitCode=1;

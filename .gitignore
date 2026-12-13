@@ -7,6 +7,8 @@
 **/UserSettings/
 **/Builds/
 test-results/
+TestResults~/
+TestResults~.meta
 .unity-run-external.lock
 AGENTS.local.md
 TestProject~/Assets/Demo/

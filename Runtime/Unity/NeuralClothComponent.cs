@@ -8,7 +8,7 @@ namespace NeuralCloth.Unity
     [DisallowMultipleComponent]
     public sealed class NeuralClothComponent : MonoBehaviour
     {
-        public ClothQuality quality = ClothQuality.High;
+        public ClothQuality quality = ClothQuality.Low;
         public CapsuleCollider[] colliders = Array.Empty<CapsuleCollider>();
         [Tooltip("Red vertex color above0.5 pins the vertex. If no colors exist, pin the top edge.")]
         public bool pinTopWhenUnpainted = true;
@@ -154,6 +154,7 @@ namespace NeuralCloth.Unity
         private void OnDisable() => Release();
         private void Release()
         {
+            if (proxy) proxy.SetActive(false);
             gpu?.Dispose(); gpu = null; cpu = null; model = null;
             if (source) source.enabled = sourceWasEnabled;
             if (skinned) skinned.updateWhenOffscreen = sourceUpdatedOffscreen;

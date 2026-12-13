@@ -75,31 +75,31 @@ static const uint BP_RAN = 3u;
 static const uint BP_NONE = 4294967295u;
 static const uint PAIR_BATCH = 8u;
 
-cbuffer sim : register(b0) { SimParams sim; }
-ByteAddressBuffer faces : register(t1);
-ByteAddressBuffer face_dm_area : register(t2);
-ByteAddressBuffer face_area : register(t3);
-ByteAddressBuffer hinges : register(t4);
-ByteAddressBuffer hinge_weight : register(t5);
-ByteAddressBuffer edges : register(t6);
-ByteAddressBuffer rest_pos : register(t7);
-RWByteAddressBuffer pos_curr : register(u0, space1);
-RWByteAddressBuffer vel_curr : register(u1, space1);
-RWByteAddressBuffer inertial : register(u2, space1);
-RWByteAddressBuffer candidate : register(u3, space1);
-RWByteAddressBuffer grad_u32_ : register(u4, space1);
-RWByteAddressBuffer pred_disp : register(u5, space1);
-RWByteAddressBuffer grad_acc : register(u6, space1);
-RWByteAddressBuffer bp_table : register(u0, space2);
-RWByteAddressBuffer bp_cells : register(u1, space2);
-RWByteAddressBuffer vt_pairs : register(u2, space2);
-RWByteAddressBuffer pair_counts : register(u3, space2);
-RWByteAddressBuffer ee_pairs : register(u4, space2);
-RWByteAddressBuffer bp_elems : register(u5, space2);
-RWByteAddressBuffer bp_rank : register(u6, space2);
-RWByteAddressBuffer bp_q : register(u7, space2);
-cbuffer cap_set : register(b0, space3) { CapsuleSet cap_set; }
-ByteAddressBuffer pin_targets : register(t1, space3);
+cbuffer sim { SimParams sim; }
+ByteAddressBuffer faces;
+ByteAddressBuffer face_dm_area;
+ByteAddressBuffer face_area;
+ByteAddressBuffer hinges;
+ByteAddressBuffer hinge_weight;
+ByteAddressBuffer edges;
+ByteAddressBuffer rest_pos;
+RWByteAddressBuffer pos_curr;
+RWByteAddressBuffer vel_curr;
+RWByteAddressBuffer inertial;
+RWByteAddressBuffer candidate;
+RWByteAddressBuffer grad_u32_;
+RWByteAddressBuffer pred_disp;
+RWByteAddressBuffer grad_acc;
+RWByteAddressBuffer bp_table;
+RWByteAddressBuffer bp_cells;
+RWByteAddressBuffer vt_pairs;
+RWByteAddressBuffer pair_counts;
+RWByteAddressBuffer ee_pairs;
+RWByteAddressBuffer bp_elems;
+RWByteAddressBuffer bp_rank;
+RWByteAddressBuffer bp_q;
+cbuffer cap_set { CapsuleSet cap_set; }
+ByteAddressBuffer pin_targets;
 groupshared uint wg_h;
 
 uint naga_f2u32(float value) {

@@ -34,12 +34,7 @@ for (const [key, buffer] of Object.entries(bp.scanUniforms)) buffer.label = `bp_
 const manifest = JSON.parse(fs.readFileSync(new URL('../Runtime/Resources/NeuralCloth/Shaders/manifest.json', import.meta.url)));
 const registers = new Map();
 for (const module of Object.keys(manifest.modules)) {
-  const hlsl = fs.readFileSync(new URL(`../Runtime/Resources/NeuralCloth/Shaders/${module}.compute`, import.meta.url), 'utf8');
-  const map = new Map();
-  for (const line of hlsl.split('\n')) {
-    const m = /(?:cbuffer|(?:RW)?ByteAddressBuffer) (\w+) : register\(([but])(\d+)(?:, space(\d+))?\)/.exec(line);
-    if (m) map.set(`${m[4] ?? 0}:${m[3]}`, { name: m[1], constant: m[2] === 'b' });
-  }
+  const map = new Map(Object.entries(manifest.modules[module].bindings));
   registers.set(module, map);
 }
 const passes = [];

@@ -21,6 +21,10 @@ namespace NeuralCloth.Unity
         public float ContactRadius = 0.012f, ContactStiffness = 18000, Friction = 0.35f;
         public float QueryRadius = 0.036f, FloorY, WindDrag;
         public Vector3 Wind;
+        public float WindLift = 0.35f, WarpScale = 1, WeftScale = 1, SdfStiffness = 50000;
+        public Vector4 Sphere = new Vector4(0, -10, 0, 0);
+        public Vector3 SphereVelocity;
+        public bool EnableEdgeEdge = true, UsePinTargets = true;
     }
 
     public sealed class GpuCloth : IDisposable
@@ -29,7 +33,7 @@ namespace NeuralCloth.Unity
         private readonly Dictionary<string, GraphicsBuffer> buffers = new Dictionary<string, GraphicsBuffer>();
         private readonly Dictionary<string, ComputeShader> shaders = new Dictionary<string, ComputeShader>();
         private readonly Dictionary<string, (ComputeShader Shader, int Kernel, PassSpec Spec)> passes = new Dictionary<string, (ComputeShader, int, PassSpec)>();
-        private readonly Dictionary<ClothQuality, IReadOnlyList<DispatchCommand>> plans = new Dictionary<ClothQuality, IReadOnlyList<DispatchCommand>>();
+        private readonly Dictionary<(ClothQuality, bool), IReadOnlyList<DispatchCommand>> plans = new Dictionary<(ClothQuality, bool), IReadOnlyList<DispatchCommand>>();
         private readonly uint[] sim = new uint[64], dat = new uint[32], capsules = new uint[388];
         private readonly float[] pins;
         private readonly int n, f, h, e, c, supers, buckets, vtCapacity, eeCapacity;
@@ -73,7 +77,8 @@ namespace NeuralCloth.Unity
                 foreach (ClothQuality q in new[] { ClothQuality.Medium, ClothQuality.High })
                 {
                     var preset = QualityPreset.For(q);
-                    plans[q] = DispatchPlan.Build(n, f, h, e, c, supers, buckets, preset.Substeps, preset.Iterations);
+                    foreach (bool ee in new[] { false, true })
+                        plans[(q, ee)] = DispatchPlan.Build(n, f, h, e, c, supers, buckets, preset.Substeps, preset.Iterations, ee);
                 }
                 var row = new uint[n + 1]; var adjacency = new List<uint>[n];
                 for (int i = 0; i < n; i++) adjacency[i] = new List<uint>();
@@ -177,23 +182,9 @@ namespace NeuralCloth.Unity
         }
         public void Step(float frameDt, ClothQuality quality, SimulationSettings p)
         {
-            if (float.IsNaN(frameDt) || float.IsInfinity(frameDt) || frameDt <= 0 || frameDt > 0.1f || !plans.TryGetValue(quality, out var plan)) throw new ArgumentOutOfRangeException();
-            float dt = frameDt / QualityPreset.For(quality).Substeps, bulk = p.Mu + p.Ka;
-            Array.Clear(sim, 0, sim.Length); Array.Clear(dat, 0, dat.Length);
-            sim[0] = (uint)n; sim[1] = (uint)f; sim[2] = (uint)h; sim[3] = (uint)e;
-            sim[4] = Bits(dt); sim[5] = Bits(p.Gravity); sim[6] = Bits(p.Damping); sim[7] = Bits(p.Mu); sim[8] = Bits(bulk);
-            sim[9] = Bits((bulk * (1e-10f - 1) - p.Mu) / 2e-10f); sim[10] = Bits(p.ContactRadius); sim[11] = Bits(p.ContactStiffness);
-            sim[12] = Bits(p.Friction); sim[13] = Bits(0.01f); sim[14] = Bits(p.QueryRadius);
-            sim[21] = (uint)vtCapacity; sim[22] = Bits(mesh.RestExclusionRadiusSquared); sim[23] = (uint)(buckets - 1);
-            V(sim, 24, new Vector3(0, -10, 0)); V(sim, 28, Vector3.zero, 50000);
-            V(sim, 32, new Vector3(0, -10, 0)); V(sim, 36, new Vector3(0.1f, 0.1f, 0.1f), 0.085f);
-            V(sim, 40, Vector3.right); V(sim, 44, Vector3.up); V(sim, 48, Vector3.forward);
-            sim[52] = (uint)eeCapacity; sim[53] = 1; sim[54] = (uint)capsuleCount; sim[55] = 1;
-            V(sim, 56, p.Wind, p.WindDrag); sim[60] = Bits(1); sim[61] = Bits(1); sim[62] = Bits(0.35f); sim[63] = Bits(p.FloorY);
-            dat[0] = (uint)n; dat[1] = (uint)f; dat[2] = Bits(dt); dat[3] = Bits(0.85f); dat[4] = Bits(p.QueryRadius * 0.45f);
-            dat[6] = Bits(p.FloorY); dat[7] = (uint)capsuleCount; V(dat, 8, new Vector3(0, -10, 0)); V(dat, 12, new Vector3(0, -10, 0));
-            V(dat, 16, new Vector3(0.1f, 0.1f, 0.1f)); V(dat, 20, Vector3.right); V(dat, 24, Vector3.up); V(dat, 28, Vector3.forward);
-            buffers["simUniformBuf"].SetData(sim); buffers["datUniformBuf"].SetData(dat);
+            if (p == null) throw new ArgumentNullException(nameof(p));
+            if (float.IsNaN(frameDt) || float.IsInfinity(frameDt) || frameDt <= 0 || frameDt > 0.1f || !plans.TryGetValue((quality, p.EnableEdgeEdge), out var plan)) throw new ArgumentOutOfRangeException();
+            UploadParameters(frameDt, quality, p);
             foreach (DispatchCommand cmd in plan)
             {
                 var pass = passes[cmd.Stage];
@@ -206,6 +197,26 @@ namespace NeuralCloth.Unity
                 if (cmd.Indirect.Length == 0) pass.Shader.Dispatch(pass.Kernel, cmd.Workgroups, 1, 1);
                 else pass.Shader.DispatchIndirect(pass.Kernel, buffers[cmd.Indirect == "pairs" ? "bp_indirect" : "bp_rebuildArgs"], (uint)cmd.Offset);
             }
+        }
+        // Kept separate so the independent golden test can check the gradient without advancing a trajectory.
+        private void UploadParameters(float frameDt, ClothQuality quality, SimulationSettings p)
+        {
+            float dt = frameDt / QualityPreset.For(quality).Substeps, bulk = p.Mu + p.Ka;
+            Array.Clear(sim, 0, sim.Length); Array.Clear(dat, 0, dat.Length);
+            sim[0] = (uint)n; sim[1] = (uint)f; sim[2] = (uint)h; sim[3] = (uint)e;
+            sim[4] = Bits(dt); sim[5] = Bits(p.Gravity); sim[6] = Bits(p.Damping); sim[7] = Bits(p.Mu); sim[8] = Bits(bulk);
+            sim[9] = Bits((bulk * (1e-10f - 1) - p.Mu) / 2e-10f); sim[10] = Bits(p.ContactRadius); sim[11] = Bits(p.ContactStiffness);
+            sim[12] = Bits(p.Friction); sim[13] = Bits(0.01f); sim[14] = Bits(p.QueryRadius);
+            sim[21] = (uint)vtCapacity; sim[22] = Bits(mesh.RestExclusionRadiusSquared); sim[23] = (uint)(buckets - 1);
+            V(sim, 24, p.Sphere, p.Sphere.w); V(sim, 28, p.SphereVelocity, p.SdfStiffness);
+            V(sim, 32, new Vector3(0, -10, 0)); V(sim, 36, new Vector3(0.1f, 0.1f, 0.1f), 0.085f);
+            V(sim, 40, Vector3.right); V(sim, 44, Vector3.up); V(sim, 48, Vector3.forward);
+            sim[52] = (uint)eeCapacity; sim[53] = p.EnableEdgeEdge ? 1u : 0u; sim[54] = (uint)capsuleCount; sim[55] = p.UsePinTargets ? 1u : 0u;
+            V(sim, 56, p.Wind, p.WindDrag); sim[60] = Bits(p.WarpScale); sim[61] = Bits(p.WeftScale); sim[62] = Bits(p.WindLift); sim[63] = Bits(p.FloorY);
+            dat[0] = (uint)n; dat[1] = (uint)f; dat[2] = Bits(dt); dat[3] = Bits(0.85f); dat[4] = Bits(p.QueryRadius * 0.45f);
+            dat[5] = Bits(p.Sphere.w); dat[6] = Bits(p.FloorY); dat[7] = (uint)capsuleCount; V(dat, 8, p.Sphere); V(dat, 12, new Vector3(0, -10, 0));
+            V(dat, 16, new Vector3(0.1f, 0.1f, 0.1f)); V(dat, 20, Vector3.right); V(dat, 24, Vector3.up); V(dat, 28, Vector3.forward);
+            buffers["simUniformBuf"].SetData(sim); buffers["datUniformBuf"].SetData(dat);
         }
         public void ReadPositions(float[] xyzw) { if (xyzw.Length != n * 4) throw new ArgumentException(); PositionBuffer.GetData(xyzw); }
         public void BuildNormals() => normalShader.Dispatch(normalKernel, (n + 63) / 64, 1, 1);

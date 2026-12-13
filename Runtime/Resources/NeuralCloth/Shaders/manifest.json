@@ -5,7 +5,7 @@
   "modules": {
     "Physics": {
       "sourceSha256": "1a195fa6c8a65406c6a07c45964c25ec0ec42a237b8b4dad603ffc67289a6191",
-      "outputSha256": "c06b3d1364818307fb0c88a560f9e2166e30edf5274e13c3c170f98c3a8c388b",
+      "outputSha256": "792264796c1c4c00631e9a3ce3ce730529d71475aa27e27a0a4793ea9435f007",
       "entries": {
         "bp_query_ee": {
           "name": "bp_query_ee"
@@ -61,11 +61,113 @@
         "bp_scatter_faces": {
           "name": "bp_scatter_faces"
         }
+      },
+      "bindings": {
+        "0:0": {
+          "name": "sim",
+          "constant": true
+        },
+        "0:1": {
+          "name": "faces",
+          "constant": false
+        },
+        "0:2": {
+          "name": "face_dm_area",
+          "constant": false
+        },
+        "0:3": {
+          "name": "face_area",
+          "constant": false
+        },
+        "0:4": {
+          "name": "hinges",
+          "constant": false
+        },
+        "0:5": {
+          "name": "hinge_weight",
+          "constant": false
+        },
+        "0:6": {
+          "name": "edges",
+          "constant": false
+        },
+        "0:7": {
+          "name": "rest_pos",
+          "constant": false
+        },
+        "1:0": {
+          "name": "pos_curr",
+          "constant": false
+        },
+        "1:1": {
+          "name": "vel_curr",
+          "constant": false
+        },
+        "1:2": {
+          "name": "inertial",
+          "constant": false
+        },
+        "1:3": {
+          "name": "candidate",
+          "constant": false
+        },
+        "1:4": {
+          "name": "grad_u32_",
+          "constant": false
+        },
+        "1:5": {
+          "name": "pred_disp",
+          "constant": false
+        },
+        "1:6": {
+          "name": "grad_acc",
+          "constant": false
+        },
+        "2:0": {
+          "name": "bp_table",
+          "constant": false
+        },
+        "2:1": {
+          "name": "bp_cells",
+          "constant": false
+        },
+        "2:2": {
+          "name": "vt_pairs",
+          "constant": false
+        },
+        "2:3": {
+          "name": "pair_counts",
+          "constant": false
+        },
+        "2:4": {
+          "name": "ee_pairs",
+          "constant": false
+        },
+        "2:5": {
+          "name": "bp_elems",
+          "constant": false
+        },
+        "2:6": {
+          "name": "bp_rank",
+          "constant": false
+        },
+        "2:7": {
+          "name": "bp_q",
+          "constant": false
+        },
+        "3:0": {
+          "name": "cap_set",
+          "constant": true
+        },
+        "3:1": {
+          "name": "pin_targets",
+          "constant": false
+        }
       }
     },
     "Dat": {
       "sourceSha256": "58f8af79a54c04af274c9e2386835a5eb7823a79fd1e2b6ff4cb43da7df3cdbc",
-      "outputSha256": "e85a13f62ca97bb84d162d3860bd5bfc1fd7368c178db5eff2c05894ca830a6c",
+      "outputSha256": "c9e54a85eebc0dd2849261cd4eae585f92b5bfc39a763fd0b4d77e80d96bea67",
       "entries": {
         "dat_commit_scale": {
           "name": "dat_commit_scale"
@@ -88,11 +190,77 @@
         "dat_vt_truncate": {
           "name": "dat_vt_truncate"
         }
+      },
+      "bindings": {
+        "0:0": {
+          "name": "dat",
+          "constant": true
+        },
+        "0:1": {
+          "name": "faces",
+          "constant": false
+        },
+        "0:2": {
+          "name": "vt_pairs",
+          "constant": false
+        },
+        "0:3": {
+          "name": "pair_counts",
+          "constant": false
+        },
+        "0:4": {
+          "name": "edges",
+          "constant": false
+        },
+        "0:5": {
+          "name": "ee_pairs",
+          "constant": false
+        },
+        "0:6": {
+          "name": "cap_set",
+          "constant": true
+        },
+        "1:0": {
+          "name": "pos_curr",
+          "constant": false
+        },
+        "1:1": {
+          "name": "vel_curr",
+          "constant": false
+        },
+        "1:2": {
+          "name": "candidate",
+          "constant": false
+        },
+        "1:3": {
+          "name": "update_in",
+          "constant": false
+        },
+        "1:4": {
+          "name": "raw_grad",
+          "constant": false
+        },
+        "1:5": {
+          "name": "last_grad",
+          "constant": false
+        },
+        "1:6": {
+          "name": "last_update",
+          "constant": false
+        },
+        "1:7": {
+          "name": "log_scale",
+          "constant": false
+        },
+        "1:8": {
+          "name": "frac_u32_",
+          "constant": false
+        }
       }
     },
     "Neural": {
       "sourceSha256": "cf197f422c62ad7f549b5518228bf7fcf21a6a9a5eb56754866f4294c3f36cd1",
-      "outputSha256": "aea9b8434c1bea13e7992233136fd3e10e5e654626fc274135254cad95d5a5ba",
+      "outputSha256": "587b865baf5648002a054fb274607deb8851ccdd5b3880a72765dc4cd31564a9",
       "entries": {
         "nedo_reduce": {
           "name": "nedo_reduce"
@@ -118,11 +286,101 @@
         "nedo_finish": {
           "name": "nedo_finish"
         }
+      },
+      "bindings": {
+        "0:0": {
+          "name": "u_nedo",
+          "constant": true
+        },
+        "0:1": {
+          "name": "weights",
+          "constant": false
+        },
+        "0:2": {
+          "name": "csr_row_ptr",
+          "constant": false
+        },
+        "0:3": {
+          "name": "csr_neighbors",
+          "constant": false
+        },
+        "0:4": {
+          "name": "cluster_id",
+          "constant": false
+        },
+        "0:5": {
+          "name": "cluster_inv_size",
+          "constant": false
+        },
+        "0:6": {
+          "name": "coarse_row_ptr",
+          "constant": false
+        },
+        "0:7": {
+          "name": "coarse_neighbors",
+          "constant": false
+        },
+        "1:0": {
+          "name": "grad_in",
+          "constant": false
+        },
+        "1:1": {
+          "name": "raw_grad",
+          "constant": false
+        },
+        "1:2": {
+          "name": "last_grad",
+          "constant": false
+        },
+        "1:3": {
+          "name": "last_update",
+          "constant": false
+        },
+        "1:4": {
+          "name": "log_scale",
+          "constant": false
+        },
+        "1:5": {
+          "name": "update_out",
+          "constant": false
+        },
+        "2:0": {
+          "name": "reduce_stats",
+          "constant": false
+        },
+        "2:1": {
+          "name": "h0_buf",
+          "constant": false
+        },
+        "2:2": {
+          "name": "v_buf",
+          "constant": false
+        },
+        "2:3": {
+          "name": "dir_buf",
+          "constant": false
+        },
+        "2:4": {
+          "name": "pool_acc",
+          "constant": false
+        },
+        "2:5": {
+          "name": "coarse_acc",
+          "constant": false
+        },
+        "2:6": {
+          "name": "coarse_h",
+          "constant": false
+        },
+        "2:7": {
+          "name": "coarse_out",
+          "constant": false
+        }
       }
     },
     "Super": {
       "sourceSha256": "f1889f7c3ff2e92a24cfa90a81a3ae9bc99d311a94fef57dac71142a1debcbb8",
-      "outputSha256": "df611603f3f820c18fa96835292535bdcc6704f4238e0fa5a4134650e3343edd",
+      "outputSha256": "5b17ca9fcbd22cf366ad6175a23023109d40768b379537c052ae72ee95a7d50d",
       "entries": {
         "super_hop1": {
           "name": "super_hop1_"
@@ -139,20 +397,88 @@
         "super_prolong": {
           "name": "super_prolong"
         }
+      },
+      "bindings": {
+        "0:0": {
+          "name": "sp",
+          "constant": true
+        },
+        "0:1": {
+          "name": "weights_u32_",
+          "constant": false
+        },
+        "0:2": {
+          "name": "super_id",
+          "constant": false
+        },
+        "0:3": {
+          "name": "super_inv_size",
+          "constant": false
+        },
+        "0:4": {
+          "name": "super_row_ptr",
+          "constant": false
+        },
+        "0:5": {
+          "name": "super_neighbors",
+          "constant": false
+        },
+        "1:0": {
+          "name": "coarse_h",
+          "constant": false
+        },
+        "1:1": {
+          "name": "super_acc",
+          "constant": false
+        },
+        "1:2": {
+          "name": "super_h",
+          "constant": false
+        },
+        "1:3": {
+          "name": "super_out",
+          "constant": false
+        }
       }
     },
     "Tetrahedra": {
       "sourceSha256": "939c445e8b12ebd97565f10ef1fc2e24067a29b65bb87ac44581109fe1e0df73",
-      "outputSha256": "3ca0190487281deefb9634fc4566a121e4ef790c4a6a3e184983bc7043255cd6",
+      "outputSha256": "75bb8d273a9905b43bc6b40b29908fac5a0a4afab50aa4ad916f10371c706566",
       "entries": {
         "tet_elastic_grad": {
           "name": "tet_elastic_grad"
+        }
+      },
+      "bindings": {
+        "0:0": {
+          "name": "tp",
+          "constant": true
+        },
+        "0:1": {
+          "name": "tets",
+          "constant": false
+        },
+        "0:2": {
+          "name": "tet_dm_inv",
+          "constant": false
+        },
+        "0:3": {
+          "name": "tet_mat",
+          "constant": false
+        },
+        "0:4": {
+          "name": "candidate",
+          "constant": false
+        },
+        "0:5": {
+          "name": "grad_acc",
+          "constant": false
         }
       }
     },
     "Broadphase": {
       "sourceSha256": "04c55578bcd40e75ddc6496b835e87d0b1b2324cf8840e81aebd6ed6f380f821",
-      "outputSha256": "f68c83e84df6212c0edfeb6ebbd2edfc1d49b8981ffacd975bc8e86b778e5e94",
+      "outputSha256": "1c1a84ba0da8eeb71ed8729280e05acde5b563ed57b4e6d0efbae41ff7140efd",
       "entries": {
         "bp_check": {
           "name": "bp_check"
@@ -165,6 +491,40 @@
         },
         "build_indirect": {
           "name": "build_indirect"
+        }
+      },
+      "bindings": {
+        "0:0": {
+          "name": "sp",
+          "constant": true
+        },
+        "0:1": {
+          "name": "data",
+          "constant": false
+        },
+        "0:2": {
+          "name": "block_sums",
+          "constant": false
+        },
+        "0:3": {
+          "name": "cp",
+          "constant": true
+        },
+        "0:4": {
+          "name": "pair_counts",
+          "constant": false
+        },
+        "0:5": {
+          "name": "vt_table",
+          "constant": false
+        },
+        "0:6": {
+          "name": "ee_table",
+          "constant": false
+        },
+        "0:7": {
+          "name": "args",
+          "constant": false
         }
       }
     }

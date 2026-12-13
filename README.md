@@ -1,61 +1,119 @@
 # Neural Cloth Unity
 
-An **unofficial** Unity package based on TinyNeDO v3, the separately trained
-13,384-parameter multigrid variant of the NeDO research. It is not the official
-NeDO checkpoint converted to Unity and is not affiliated with NVIDIA or Newton.
+An **unofficial, experimental** Unity 6.3 URP package based on TinyNeDO v3.
+It uses the separately trained 13,384-parameter multigrid network, not the official
+NeDO checkpoint. It is not affiliated with NVIDIA, Newton or the researchers.
 
-**Work in progress: not yet a usable or verified GPU release.** Engine-free mesh
-preprocessing and the complete v3/VT/EE/DAT dispatch plan pass **10,380 assertions**
-against the exact upstream JavaScript reference: integer topology and dispatch
-match exactly; float arrays use absolute 2e-7 + relative 1e-6 tolerance. All 43
-upstream compute entry points translate to HLSL. The v3 GPU binding/component and
-basic CPU fallback compile against Unity 6.3 reference assemblies. Actual Unity
-player compiles all43 upstream compute entry points plus the normal builder.
-The independent Windows player build passes (Unity6000.3.27f1, DX12 target).
-Real-device dispatch, upstream golden conformance and timing validation are still
-pending. No performance advantage is claimed. The real-trenchcoat
-comparison remains in the separate CharacterCreator evaluation.
+**Real-device numerical conformance passes: 46/46 upstream checks.** The sample's
+rendering and the player fallback/cleanup gates are still being verified. This is
+an untagged preview, not a production recommendation. No speed advantage is claimed.
 
-The intended deliverable is an Apache-2.0 UPM package with v3 self-contact,
-switchable quality and fallback, an original CC0 sample, pinned upstream notices,
-and measured Unity/browser parity and timings. It will live in its own public
-repository under the kblood account when an empty repository is available.
+The v3 path includes vertex/triangle and edge/edge self-contact and DAT contact
+updates. Positions and normals remain on the GPU during normal rendering. Hard
+pins follow static or animated meshes, and up to 32 capsule colliders are supported.
 
-This package contains no code adapted from the GPL CharacterCreator project.
-Apache-2.0 upstream code can be used inside that GPL-3.0 project; copying GPL
-runtime code into this Apache-2.0 package would require a different licence.
+## Install
 
-Source provenance and changes are listed in NOTICE and `ThirdParty~/upstream.json`.
+In a Unity 6000.3 URP project, use Package Manager → Install package from git URL:
 
-CPU checks (no Unity editor or GPU):
-
-```sh
-node Tools~/make-reference.mjs
-dotnet run --project Tools~/dotnet/NeuralCloth.Checks/NeuralCloth.Checks.csproj -- Tests/Reference/mesh.json
+```text
+https://github.com/kblood/NeuralClothUnity.git
 ```
 
-Rebuild HLSL with the pinned, build-only translator:
+This currently follows main; a release tag will be provided after the remaining
+sample, fallback and fresh-project installation checks pass. Import **Cloth and
+animated capsules** from the package's Samples tab and open its scene. The sample
+uses an original procedural CC0 garment, with no game assets.
+
+For your own mesh, add `NeuralClothComponent` to a readable MeshFilter/MeshRenderer
+or SkinnedMeshRenderer. Paint red vertex colors above 0.5 for hard pins; unpainted
+meshes pin their top edge by default. Assign capsule colliders. Meshes must be
+indexed, nondegenerate triangles in metre units; duplicated UV/seam vertices are
+not automatically welded. Skinned meshes use BakeMesh for animated pin targets.
+
+## Quality and limits
+
+| Tier | Behavior |
+| --- | --- |
+| Off | Original renderer/animation; no cloth simulation |
+| Low (default) | Basic bounded CPU edge cloth, up to 2,048 vertices |
+| Medium | TinyNeDO v3, 1 substep × 4 iterations |
+| High | TinyNeDO v3, 2 substeps × 8 iterations |
+
+The initial GPU backend is **Windows D3D12**, tested on RTX 3080 Ti. Unsupported
+compute, missing kernels or GPU initialization failures select the CPU fallback;
+above its vertex budget the original renderer is kept. Low is a separate simple
+solver, without learned updates or self-contact. A 60 Hz clock processes at most
+four steps per update and drops excess backlog. GPU meshes are capped at 16,384
+vertices; contact buffers have fixed capacity (no automatic overflow growth).
+
+The renderer is a simple URP cloth material, without production PBR or shadows.
+Fractional skin anchors, garment layering policies, seam welding, runtime
+blendshape/topology rebuilding and production character integration are not
+included. Metal, Vulkan, consoles, mobile and XR are unverified. This package
+does not implement liquid, glass fracture, volumetric soft bodies or dents.
+
+**Known failure:** our separate animated trenchcoat evaluation remained badly
+deformed after anchor correction and increased solver work. At the tried settings,
+p99 edge stretch was 9.63× (2×8), 5.90× (4×16) or 6.45× (stiffer 2×8), compared with
+1.28× for the existing CPU solver. The 4×16 case took about 37 ms GPU in WebGPU.
+It is not suitable for that coat at those settings. This does not establish a
+failure of the general NeDO method. No game solver or game garment is included here.
+
+## Validation and cost
+
+Unity 6000.3.27f1, Windows D3D12, RTX 3080 Ti, Ryzen 7 5700G; shared PC.
+The independently recorded upstream `cloth_hang`, `cloth_pin_drag` and
+`cloth_capsule` goldens pass all **46 checks** with unchanged upstream tolerances.
+They cover hanging cloth, moving pins and a moving capsule. Maximum relative
+forward error is 2.31e-5, small-network error 2.63e-5 and gradient error 5.90e-7;
+maximum first-frame position error is 0.145 mm. Later scene invariants also pass.
+This is numerical conformance, not a pixel match or proof of arbitrary garment quality.
+There is no Windows exact-bit fingerprint baseline.
+
+High-tier FP32 synchronized steps for the small reference scenes take roughly
+29–33 ms in these shared-PC runs, including GPU wait and position readback.
+That is **not a GPU timestamp or normal zero-readback frame cost**. Dispatch CPU
+cost also varies with contention. Detailed current measurements and gate output
+are retained in `Documentation~/Validation`; timings are approximate. Medium has
+less work but has not received an independent performance claim.
+
+Engine-free preprocessing/dispatch checks pass **10,380 assertions** against the
+exact upstream JavaScript: integer topology exact, float abs 2e-7 + rel 1e-6.
+Unity EditMode import/fallback-budget checks pass 2/2; the Null graphics backend
+cannot validate actual dispatch, so the real D3D12 player is the numerical gate.
+Source, weight, generated shader and sample provenance checks pass 3/3.
+
+## Reproduce
 
 ```sh
 npm --prefix Tools~ ci --ignore-scripts --no-audit --no-fund
+node Tools~/make-reference.mjs
+dotnet run --project Tools~/dotnet/NeuralCloth.Checks/NeuralCloth.Checks.csproj -- Tests/Reference/mesh.json
+node --test Tools~/provenance.test.mjs
 node Tools~/compile-shaders.mjs
+node Tools~/make-bindings.mjs
+node Tools~/prepare-test-project.mjs
+node Tools~/prepare-conformance.mjs
 ```
 
-The shaders now also compile in Unity's standalone player build. This still does
-not prove correct GPU execution. The initial headless EditMode test's HasKernel
-check returned false on Unity's Null backend; the test now validates imported
-assets/entry declarations there and reserves actual kernel checks for the player.
+Build the independent `TestProject~` player using its editor CI method, then run
+the player with `--conformance --output <directory>` on a real graphics device.
+`Tools~/player-run.mjs` is a private-desktop GPU-queue integration, not required to
+consume the package. `Tools~/compare-conformance.mjs` uses upstream's unchanged
+comparator and tolerances. The old supplemental browser-reference fixture is not
+the acceptance gate.
 
-Release acceptance must include upstream's recorded `cloth_hang`,
-`cloth_pin_drag` and `cloth_capsule` conformance goldens/tolerances. A comparison
-only against our own browser run could repeat a shared fault. The supplemental
-120-frame browser/Unity input check declares absolute2mm + relative1e-4 position
-tolerance in advance; it cannot replace upstream's stricter kernel/first-frame
-and scene-specific invariant gates.
+## Licence and provenance
 
-The coat verdict is suspended while those independent controls are tested. The
-first FP16/subgroup coat run looked badly deformed and was slower, but the
-adapter omitted partial-pin distance constraints. The raw upstream demo's scene
-builder also returns zero-filled hinge/weight/edge arrays. Neither observation
-is grounds to claim that the NeDO method cannot work. This package's indexed
-mesh preprocessing follows the separate, populated upstream mesh builder.
+Apache-2.0; see LICENSE and NOTICE. TinyNeDO code **and included v3 model bytes**
+are pinned to `f75915d6b3a58e9aceff3924bcd55795c2e20c84`; no separate model restriction
+was found in that source. Official NeDO was audited at
+`8124a20d8c7964363c15894e8ec17691702f2ab3`; its checkpoint is not distributed here.
+Exact source hashes, changes and retained notices are in `ThirdParty~`.
+The build-only Naga translator uses its Apache-2.0 option.
+
+This package contains new code and Apache upstream adaptations, with no code
+copied or adapted from GPL CharacterCreator. Apache-2.0 code may be used inside
+that GPL-3.0 project; the reverse direction would change the port's licence.
+No SMPL/AMASS assets, training datasets, game bodies or game garments are included.

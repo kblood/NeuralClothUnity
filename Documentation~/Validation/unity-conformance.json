@@ -1,0 +1,784 @@
+{
+  "passed": true,
+  "checks": 46,
+  "failed": 0,
+  "platform": {
+    "cpu": "AMD Ryzen 7 5700G with Radeon Graphics",
+    "arch": "x64",
+    "os": "Windows_NT",
+    "lp_num_threads": ""
+  },
+  "packs": {
+    "cloth_capsule": "3b1278b2fa0e5600",
+    "cloth_hang": "a69d468971362f7b",
+    "cloth_pin_drag": "1103a2fc8e666e57"
+  },
+  "fingerprints": {
+    "checked": 0,
+    "changed": [],
+    "stale": [],
+    "missing": [
+      "unity-f32/cloth_capsule",
+      "unity-f32/cloth_hang",
+      "unity-f32/cloth_pin_drag"
+    ],
+    "observed": {
+      "unity-f32": {
+        "device": "NVIDIA GeForce RTX 3080 Ti",
+        "toolchain": "",
+        "scenes": {
+          "cloth_capsule": {
+            "pack": "3b1278b2fa0e5600",
+            "hash": "b5cb0e5cc9fb26d2"
+          },
+          "cloth_hang": {
+            "pack": "a69d468971362f7b",
+            "hash": "71b325b262c90545"
+          },
+          "cloth_pin_drag": {
+            "pack": "1103a2fc8e666e57",
+            "hash": "59f10ac1fbddfbc4"
+          }
+        }
+      }
+    }
+  },
+  "worst": [
+    {
+      "check": "forward",
+      "scene": "cloth_capsule",
+      "limit": 0.00003,
+      "unit": "",
+      "ref": 0,
+      "other": 0.00002154073352039532
+    },
+    {
+      "check": "forward.log_scale",
+      "scene": "cloth_capsule",
+      "limit": 0.0001,
+      "unit": "",
+      "ref": 0,
+      "other": 0
+    },
+    {
+      "check": "forward.small",
+      "scene": "cloth_capsule",
+      "limit": 0.00015,
+      "unit": "",
+      "ref": 0,
+      "other": 0.000026293141524228172
+    },
+    {
+      "check": "forward.small.log_scale",
+      "scene": "cloth_capsule",
+      "limit": 0.0001,
+      "unit": "",
+      "ref": 0,
+      "other": 0.0000152587890625
+    },
+    {
+      "check": "gradient",
+      "scene": "cloth_capsule",
+      "limit": 0.00001,
+      "unit": "",
+      "ref": 0,
+      "other": 5.895373393496012e-7
+    },
+    {
+      "check": "frame1",
+      "scene": "cloth_capsule",
+      "limit": 0.5,
+      "unit": "mm",
+      "ref": 0,
+      "other": 0.14516391931863315
+    },
+    {
+      "check": "late.centroid",
+      "scene": "cloth_capsule",
+      "limit": 40,
+      "unit": "mm",
+      "ref": 0,
+      "other": 17.09875327034263
+    },
+    {
+      "check": "late.extent",
+      "scene": "cloth_capsule",
+      "limit": 100,
+      "unit": "mm",
+      "ref": 0,
+      "other": 55.803775787353516
+    },
+    {
+      "check": "late.mean_strain",
+      "scene": "cloth_capsule",
+      "limit": 0.004,
+      "unit": "",
+      "ref": 0,
+      "other": 0.0021285300929096973
+    },
+    {
+      "check": "inv.pinned",
+      "scene": "cloth_capsule",
+      "limit": 0.001,
+      "unit": "mm",
+      "ref": 0,
+      "other": 0
+    },
+    {
+      "check": "inv.floor",
+      "scene": "cloth_capsule",
+      "limit": 2,
+      "unit": "mm",
+      "ref": 0,
+      "other": 0
+    },
+    {
+      "check": "inv.sphere",
+      "scene": "cloth_capsule",
+      "limit": 2,
+      "unit": "mm",
+      "ref": 0,
+      "other": 0
+    },
+    {
+      "check": "inv.capsule",
+      "scene": "cloth_capsule",
+      "limit": 2,
+      "unit": "mm",
+      "ref": 0,
+      "other": 0
+    },
+    {
+      "check": "inv.max_strain",
+      "scene": "cloth_capsule",
+      "limit": 1.25,
+      "unit": "",
+      "ref": 0,
+      "other": 1.0444313468259943
+    },
+    {
+      "check": "forward",
+      "scene": "cloth_hang",
+      "limit": 0.00003,
+      "unit": "",
+      "ref": 0,
+      "other": 0.000023073128755874412
+    },
+    {
+      "check": "forward.log_scale",
+      "scene": "cloth_hang",
+      "limit": 0.0001,
+      "unit": "",
+      "ref": 0,
+      "other": 0
+    },
+    {
+      "check": "forward.small",
+      "scene": "cloth_hang",
+      "limit": 0.00015,
+      "unit": "",
+      "ref": 0,
+      "other": 0.000017212729551191516
+    },
+    {
+      "check": "forward.small.log_scale",
+      "scene": "cloth_hang",
+      "limit": 0.0001,
+      "unit": "",
+      "ref": 0,
+      "other": 0.0000057220458984375
+    },
+    {
+      "check": "gradient",
+      "scene": "cloth_hang",
+      "limit": 0.00001,
+      "unit": "",
+      "ref": 0,
+      "other": 4.463925256209712e-7
+    },
+    {
+      "check": "frame1",
+      "scene": "cloth_hang",
+      "limit": 0.5,
+      "unit": "mm",
+      "ref": 0,
+      "other": 0.02697834346581305
+    },
+    {
+      "check": "late.centroid",
+      "scene": "cloth_hang",
+      "limit": 40,
+      "unit": "mm",
+      "ref": 0,
+      "other": 2.5389011065884723
+    },
+    {
+      "check": "late.extent",
+      "scene": "cloth_hang",
+      "limit": 100,
+      "unit": "mm",
+      "ref": 0,
+      "other": 1.95351243019104
+    },
+    {
+      "check": "late.mean_strain",
+      "scene": "cloth_hang",
+      "limit": 0.004,
+      "unit": "",
+      "ref": 0,
+      "other": 0.00010149652845936608
+    },
+    {
+      "check": "inv.pinned",
+      "scene": "cloth_hang",
+      "limit": 0.001,
+      "unit": "mm",
+      "ref": 0,
+      "other": 0
+    },
+    {
+      "check": "inv.floor",
+      "scene": "cloth_hang",
+      "limit": 2,
+      "unit": "mm",
+      "ref": 0,
+      "other": 0
+    },
+    {
+      "check": "inv.sphere",
+      "scene": "cloth_hang",
+      "limit": 2,
+      "unit": "mm",
+      "ref": 0,
+      "other": 0
+    },
+    {
+      "check": "inv.max_strain",
+      "scene": "cloth_hang",
+      "limit": 1.25,
+      "unit": "",
+      "ref": 0,
+      "other": 1.0516891080175523
+    },
+    {
+      "check": "forward",
+      "scene": "cloth_pin_drag",
+      "limit": 0.00003,
+      "unit": "",
+      "ref": 0,
+      "other": 0.000015310723641545338
+    },
+    {
+      "check": "forward.log_scale",
+      "scene": "cloth_pin_drag",
+      "limit": 0.0001,
+      "unit": "",
+      "ref": 0,
+      "other": 0
+    },
+    {
+      "check": "forward.small",
+      "scene": "cloth_pin_drag",
+      "limit": 0.00015,
+      "unit": "",
+      "ref": 0,
+      "other": 0.00001584862604724848
+    },
+    {
+      "check": "forward.small.log_scale",
+      "scene": "cloth_pin_drag",
+      "limit": 0.0001,
+      "unit": "",
+      "ref": 0,
+      "other": 0.0000057220458984375
+    },
+    {
+      "check": "gradient",
+      "scene": "cloth_pin_drag",
+      "limit": 0.00001,
+      "unit": "",
+      "ref": 0,
+      "other": 4.1523646923359825e-7
+    },
+    {
+      "check": "frame1",
+      "scene": "cloth_pin_drag",
+      "limit": 0.5,
+      "unit": "mm",
+      "ref": 0,
+      "other": 0.032451328161860304
+    },
+    {
+      "check": "late.centroid",
+      "scene": "cloth_pin_drag",
+      "limit": 40,
+      "unit": "mm",
+      "ref": 0,
+      "other": 0.5770709071394651
+    },
+    {
+      "check": "late.extent",
+      "scene": "cloth_pin_drag",
+      "limit": 100,
+      "unit": "mm",
+      "ref": 0,
+      "other": 4.999034106731415
+    },
+    {
+      "check": "late.mean_strain",
+      "scene": "cloth_pin_drag",
+      "limit": 0.004,
+      "unit": "",
+      "ref": 0,
+      "other": 0.0002033057294898999
+    },
+    {
+      "check": "inv.pinned",
+      "scene": "cloth_pin_drag",
+      "limit": 0.001,
+      "unit": "mm",
+      "ref": 0,
+      "other": 0
+    },
+    {
+      "check": "inv.floor",
+      "scene": "cloth_pin_drag",
+      "limit": 2,
+      "unit": "mm",
+      "ref": 0,
+      "other": 0
+    },
+    {
+      "check": "inv.sphere",
+      "scene": "cloth_pin_drag",
+      "limit": 2,
+      "unit": "mm",
+      "ref": 0,
+      "other": 0
+    },
+    {
+      "check": "inv.max_strain",
+      "scene": "cloth_pin_drag",
+      "limit": 1.25,
+      "unit": "",
+      "ref": 0,
+      "other": 1.0315417456900513
+    }
+  ],
+  "rows": [
+    {
+      "variant": "unity-f32",
+      "scene": "cloth_capsule",
+      "check": "pack",
+      "value": 0,
+      "limit": 0,
+      "ok": true,
+      "unit": ""
+    },
+    {
+      "variant": "unity-f32",
+      "scene": "cloth_capsule",
+      "check": "finite",
+      "value": 0,
+      "limit": 0,
+      "ok": true,
+      "unit": ""
+    },
+    {
+      "variant": "unity-f32",
+      "scene": "cloth_capsule",
+      "check": "forward",
+      "value": 0.00002154073352039532,
+      "limit": 0.00003,
+      "ok": true,
+      "unit": ""
+    },
+    {
+      "variant": "unity-f32",
+      "scene": "cloth_capsule",
+      "check": "forward.log_scale",
+      "value": 0,
+      "limit": 0.0001,
+      "ok": true,
+      "unit": ""
+    },
+    {
+      "variant": "unity-f32",
+      "scene": "cloth_capsule",
+      "check": "forward.small",
+      "value": 0.000026293141524228172,
+      "limit": 0.00015,
+      "ok": true,
+      "unit": ""
+    },
+    {
+      "variant": "unity-f32",
+      "scene": "cloth_capsule",
+      "check": "forward.small.log_scale",
+      "value": 0.0000152587890625,
+      "limit": 0.0001,
+      "ok": true,
+      "unit": ""
+    },
+    {
+      "variant": "unity-f32",
+      "scene": "cloth_capsule",
+      "check": "gradient",
+      "value": 5.895373393496012e-7,
+      "limit": 0.00001,
+      "ok": true,
+      "unit": ""
+    },
+    {
+      "variant": "unity-f32",
+      "scene": "cloth_capsule",
+      "check": "frame1",
+      "value": 0.14516391931863315,
+      "limit": 0.5,
+      "ok": true,
+      "unit": "mm"
+    },
+    {
+      "variant": "unity-f32",
+      "scene": "cloth_capsule",
+      "check": "late.centroid",
+      "value": 17.09875327034263,
+      "limit": 40,
+      "ok": true,
+      "unit": "mm"
+    },
+    {
+      "variant": "unity-f32",
+      "scene": "cloth_capsule",
+      "check": "late.extent",
+      "value": 55.803775787353516,
+      "limit": 100,
+      "ok": true,
+      "unit": "mm"
+    },
+    {
+      "variant": "unity-f32",
+      "scene": "cloth_capsule",
+      "check": "late.mean_strain",
+      "value": 0.0021285300929096973,
+      "limit": 0.004,
+      "ok": true,
+      "unit": ""
+    },
+    {
+      "variant": "unity-f32",
+      "scene": "cloth_capsule",
+      "check": "inv.pinned",
+      "value": 0,
+      "limit": 0.001,
+      "ok": true,
+      "unit": "mm"
+    },
+    {
+      "variant": "unity-f32",
+      "scene": "cloth_capsule",
+      "check": "inv.floor",
+      "value": 0,
+      "limit": 2,
+      "ok": true,
+      "unit": "mm"
+    },
+    {
+      "variant": "unity-f32",
+      "scene": "cloth_capsule",
+      "check": "inv.sphere",
+      "value": 0,
+      "limit": 2,
+      "ok": true,
+      "unit": "mm"
+    },
+    {
+      "variant": "unity-f32",
+      "scene": "cloth_capsule",
+      "check": "inv.capsule",
+      "value": 0,
+      "limit": 2,
+      "ok": true,
+      "unit": "mm"
+    },
+    {
+      "variant": "unity-f32",
+      "scene": "cloth_capsule",
+      "check": "inv.max_strain",
+      "value": 1.0444313468259943,
+      "limit": 1.25,
+      "ok": true,
+      "unit": ""
+    },
+    {
+      "variant": "unity-f32",
+      "scene": "cloth_hang",
+      "check": "pack",
+      "value": 0,
+      "limit": 0,
+      "ok": true,
+      "unit": ""
+    },
+    {
+      "variant": "unity-f32",
+      "scene": "cloth_hang",
+      "check": "finite",
+      "value": 0,
+      "limit": 0,
+      "ok": true,
+      "unit": ""
+    },
+    {
+      "variant": "unity-f32",
+      "scene": "cloth_hang",
+      "check": "forward",
+      "value": 0.000023073128755874412,
+      "limit": 0.00003,
+      "ok": true,
+      "unit": ""
+    },
+    {
+      "variant": "unity-f32",
+      "scene": "cloth_hang",
+      "check": "forward.log_scale",
+      "value": 0,
+      "limit": 0.0001,
+      "ok": true,
+      "unit": ""
+    },
+    {
+      "variant": "unity-f32",
+      "scene": "cloth_hang",
+      "check": "forward.small",
+      "value": 0.000017212729551191516,
+      "limit": 0.00015,
+      "ok": true,
+      "unit": ""
+    },
+    {
+      "variant": "unity-f32",
+      "scene": "cloth_hang",
+      "check": "forward.small.log_scale",
+      "value": 0.0000057220458984375,
+      "limit": 0.0001,
+      "ok": true,
+      "unit": ""
+    },
+    {
+      "variant": "unity-f32",
+      "scene": "cloth_hang",
+      "check": "gradient",
+      "value": 4.463925256209712e-7,
+      "limit": 0.00001,
+      "ok": true,
+      "unit": ""
+    },
+    {
+      "variant": "unity-f32",
+      "scene": "cloth_hang",
+      "check": "frame1",
+      "value": 0.02697834346581305,
+      "limit": 0.5,
+      "ok": true,
+      "unit": "mm"
+    },
+    {
+      "variant": "unity-f32",
+      "scene": "cloth_hang",
+      "check": "late.centroid",
+      "value": 2.5389011065884723,
+      "limit": 40,
+      "ok": true,
+      "unit": "mm"
+    },
+    {
+      "variant": "unity-f32",
+      "scene": "cloth_hang",
+      "check": "late.extent",
+      "value": 1.95351243019104,
+      "limit": 100,
+      "ok": true,
+      "unit": "mm"
+    },
+    {
+      "variant": "unity-f32",
+      "scene": "cloth_hang",
+      "check": "late.mean_strain",
+      "value": 0.00010149652845936608,
+      "limit": 0.004,
+      "ok": true,
+      "unit": ""
+    },
+    {
+      "variant": "unity-f32",
+      "scene": "cloth_hang",
+      "check": "inv.pinned",
+      "value": 0,
+      "limit": 0.001,
+      "ok": true,
+      "unit": "mm"
+    },
+    {
+      "variant": "unity-f32",
+      "scene": "cloth_hang",
+      "check": "inv.floor",
+      "value": 0,
+      "limit": 2,
+      "ok": true,
+      "unit": "mm"
+    },
+    {
+      "variant": "unity-f32",
+      "scene": "cloth_hang",
+      "check": "inv.sphere",
+      "value": 0,
+      "limit": 2,
+      "ok": true,
+      "unit": "mm"
+    },
+    {
+      "variant": "unity-f32",
+      "scene": "cloth_hang",
+      "check": "inv.max_strain",
+      "value": 1.0516891080175523,
+      "limit": 1.25,
+      "ok": true,
+      "unit": ""
+    },
+    {
+      "variant": "unity-f32",
+      "scene": "cloth_pin_drag",
+      "check": "pack",
+      "value": 0,
+      "limit": 0,
+      "ok": true,
+      "unit": ""
+    },
+    {
+      "variant": "unity-f32",
+      "scene": "cloth_pin_drag",
+      "check": "finite",
+      "value": 0,
+      "limit": 0,
+      "ok": true,
+      "unit": ""
+    },
+    {
+      "variant": "unity-f32",
+      "scene": "cloth_pin_drag",
+      "check": "forward",
+      "value": 0.000015310723641545338,
+      "limit": 0.00003,
+      "ok": true,
+      "unit": ""
+    },
+    {
+      "variant": "unity-f32",
+      "scene": "cloth_pin_drag",
+      "check": "forward.log_scale",
+      "value": 0,
+      "limit": 0.0001,
+      "ok": true,
+      "unit": ""
+    },
+    {
+      "variant": "unity-f32",
+      "scene": "cloth_pin_drag",
+      "check": "forward.small",
+      "value": 0.00001584862604724848,
+      "limit": 0.00015,
+      "ok": true,
+      "unit": ""
+    },
+    {
+      "variant": "unity-f32",
+      "scene": "cloth_pin_drag",
+      "check": "forward.small.log_scale",
+      "value": 0.0000057220458984375,
+      "limit": 0.0001,
+      "ok": true,
+      "unit": ""
+    },
+    {
+      "variant": "unity-f32",
+      "scene": "cloth_pin_drag",
+      "check": "gradient",
+      "value": 4.1523646923359825e-7,
+      "limit": 0.00001,
+      "ok": true,
+      "unit": ""
+    },
+    {
+      "variant": "unity-f32",
+      "scene": "cloth_pin_drag",
+      "check": "frame1",
+      "value": 0.032451328161860304,
+      "limit": 0.5,
+      "ok": true,
+      "unit": "mm"
+    },
+    {
+      "variant": "unity-f32",
+      "scene": "cloth_pin_drag",
+      "check": "late.centroid",
+      "value": 0.5770709071394651,
+      "limit": 40,
+      "ok": true,
+      "unit": "mm"
+    },
+    {
+      "variant": "unity-f32",
+      "scene": "cloth_pin_drag",
+      "check": "late.extent",
+      "value": 4.999034106731415,
+      "limit": 100,
+      "ok": true,
+      "unit": "mm"
+    },
+    {
+      "variant": "unity-f32",
+      "scene": "cloth_pin_drag",
+      "check": "late.mean_strain",
+      "value": 0.0002033057294898999,
+      "limit": 0.004,
+      "ok": true,
+      "unit": ""
+    },
+    {
+      "variant": "unity-f32",
+      "scene": "cloth_pin_drag",
+      "check": "inv.pinned",
+      "value": 0,
+      "limit": 0.001,
+      "ok": true,
+      "unit": "mm"
+    },
+    {
+      "variant": "unity-f32",
+      "scene": "cloth_pin_drag",
+      "check": "inv.floor",
+      "value": 0,
+      "limit": 2,
+      "ok": true,
+      "unit": "mm"
+    },
+    {
+      "variant": "unity-f32",
+      "scene": "cloth_pin_drag",
+      "check": "inv.sphere",
+      "value": 0,
+      "limit": 2,
+      "ok": true,
+      "unit": "mm"
+    },
+    {
+      "variant": "unity-f32",
+      "scene": "cloth_pin_drag",
+      "check": "inv.max_strain",
+      "value": 1.0315417456900513,
+      "limit": 1.25,
+      "ok": true,
+      "unit": ""
+    }
+  ]
+}

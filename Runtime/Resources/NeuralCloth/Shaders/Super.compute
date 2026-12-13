@@ -19,16 +19,16 @@ static const float POOL_SCALE = 4096.0;
 static const uint OFF_WS1_W = 11272u;
 static const uint OFF_WS2_W = 12328u;
 
-cbuffer sp : register(b0) { SuperParams sp; }
-ByteAddressBuffer weights_u32_ : register(t1);
-ByteAddressBuffer super_id : register(t2);
-ByteAddressBuffer super_inv_size : register(t3);
-ByteAddressBuffer super_row_ptr : register(t4);
-ByteAddressBuffer super_neighbors : register(t5);
-RWByteAddressBuffer coarse_h : register(u0, space1);
-RWByteAddressBuffer super_acc : register(u1, space1);
-RWByteAddressBuffer super_h : register(u2, space1);
-RWByteAddressBuffer super_out : register(u3, space1);
+cbuffer sp { SuperParams sp; }
+ByteAddressBuffer weights_u32_;
+ByteAddressBuffer super_id;
+ByteAddressBuffer super_inv_size;
+ByteAddressBuffer super_row_ptr;
+ByteAddressBuffer super_neighbors;
+RWByteAddressBuffer coarse_h;
+RWByteAddressBuffer super_acc;
+RWByteAddressBuffer super_h;
+RWByteAddressBuffer super_out;
 
 float read_w(uint idx)
 {

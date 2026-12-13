@@ -25,7 +25,8 @@ namespace NeuralCloth.Tests
                 foreach (var spec in group)
                 {
                     Assert.That(text, Does.Contain("#pragma kernel " + spec.Entry), group.Key + "/" + spec.Entry);
-                    if (SystemInfo.supportsComputeShaders) Assert.That(shader.HasKernel(spec.Entry), Is.True, spec.Entry);
+                    if (SystemInfo.graphicsDeviceType != UnityEngine.Rendering.GraphicsDeviceType.Null && SystemInfo.supportsComputeShaders)
+                        Assert.That(shader.HasKernel(spec.Entry), Is.True, spec.Entry);
                 }
             }
             Assert.That(Resources.Load<TextAsset>("NeuralCloth/Weights").bytes.Length, Is.EqualTo(13384 * 4));

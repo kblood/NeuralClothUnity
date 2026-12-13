@@ -41,22 +41,22 @@ struct CapsuleSet {
 
 static const float SEP_EPS = 1e-6;
 
-cbuffer dat : register(b0) { DatParams dat; }
-ByteAddressBuffer faces : register(t1);
-ByteAddressBuffer vt_pairs : register(t2);
-ByteAddressBuffer pair_counts : register(t3);
-ByteAddressBuffer edges : register(t4);
-ByteAddressBuffer ee_pairs : register(t5);
-cbuffer cap_set : register(b6) { CapsuleSet cap_set; }
-RWByteAddressBuffer pos_curr : register(u0, space1);
-RWByteAddressBuffer vel_curr : register(u1, space1);
-RWByteAddressBuffer candidate : register(u2, space1);
-ByteAddressBuffer update_in : register(t3, space1);
-ByteAddressBuffer raw_grad : register(t4, space1);
-RWByteAddressBuffer last_grad : register(u5, space1);
-RWByteAddressBuffer last_update : register(u6, space1);
-RWByteAddressBuffer log_scale : register(u7, space1);
-RWByteAddressBuffer frac_u32_ : register(u8, space1);
+cbuffer dat { DatParams dat; }
+ByteAddressBuffer faces;
+ByteAddressBuffer vt_pairs;
+ByteAddressBuffer pair_counts;
+ByteAddressBuffer edges;
+ByteAddressBuffer ee_pairs;
+cbuffer cap_set { CapsuleSet cap_set; }
+RWByteAddressBuffer pos_curr;
+RWByteAddressBuffer vel_curr;
+RWByteAddressBuffer candidate;
+ByteAddressBuffer update_in;
+ByteAddressBuffer raw_grad;
+RWByteAddressBuffer last_grad;
+RWByteAddressBuffer last_update;
+RWByteAddressBuffer log_scale;
+RWByteAddressBuffer frac_u32_;
 
 float plane_truncation_t(float3 v, float3 dv, float3 n, float3 d, float gamma, float eps)
 {
