@@ -8,8 +8,9 @@ NeDO checkpoint converted to Unity and is not affiliated with NVIDIA or Newton.
 preprocessing and the complete v3/VT/EE/DAT dispatch plan pass **10,380 assertions**
 against the exact upstream JavaScript reference: integer topology and dispatch
 match exactly; float arrays use absolute 2e-7 + relative 1e-6 tolerance. All 43
-upstream compute entry points translate to HLSL. Unity buffer/dispatch binding,
-fallback, sample and Unity GPU parity validation are still pending. No performance advantage is claimed. The real-trenchcoat
+upstream compute entry points translate to HLSL. The v3 GPU binding/component and
+basic CPU fallback compile against Unity 6.3 reference assemblies. Actual Unity
+shader import, GPU parity and timing validation are still pending. No performance advantage is claimed. The real-trenchcoat
 comparison remains in the separate CharacterCreator evaluation.
 
 The intended deliverable is an Apache-2.0 UPM package with v3 self-contact,
@@ -26,15 +27,15 @@ Source provenance and changes are listed in NOTICE and `ThirdParty~/upstream.jso
 CPU checks (no Unity editor or GPU):
 
 ```sh
-node tools/make-reference.mjs
-dotnet run --project tools/dotnet/NeuralCloth.Checks/NeuralCloth.Checks.csproj -- Tests/Reference/mesh.json
+node Tools~/make-reference.mjs
+dotnet run --project Tools~/dotnet/NeuralCloth.Checks/NeuralCloth.Checks.csproj -- Tests/Reference/mesh.json
 ```
 
 Rebuild HLSL with the pinned, build-only translator:
 
 ```sh
-npm --prefix tools ci --ignore-scripts --no-audit --no-fund
-node tools/compile-shaders.mjs
+npm --prefix Tools~ ci --ignore-scripts --no-audit --no-fund
+node Tools~/compile-shaders.mjs
 ```
 
 This compiles WGSL into HLSL; it does not prove that Unity accepts the shader or

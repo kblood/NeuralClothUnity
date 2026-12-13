@@ -6,7 +6,7 @@ import { translate, nagaVersion } from 'naga-wasm';
 import { createBroadphasePipelines } from '../ThirdParty~/TinyNeDO/broadphase.js';
 
 const root = new URL('../', import.meta.url), source = new URL('ThirdParty~/TinyNeDO/', root);
-const output = new URL('Runtime/Shaders/', root);
+const output = new URL('Runtime/Resources/NeuralCloth/Shaders/', root);
 fs.mkdirSync(output, { recursive: true });
 let support;
 // Capture the upstream's pure shader source. No GPU or browser is opened by this build tool.
@@ -26,7 +26,7 @@ for (const [name, wgsl] of Object.entries(modules)) {
     const result = translate({ from: 'wgsl', to: 'hlsl', source: wgsl, writeOptions: { shaderModel: '6_0' } });
     const entries = result.reflection.entryPoints;
     for (const [entry, value] of Object.entries(entries)) if (!value.name) throw new Error(`${entry}: ${JSON.stringify(value)}`);
-    const header = '// SPDX-License-Identifier: Apache-2.0\n// Generated from pinned TinyNeDO; see NOTICE and tools/compile-shaders.mjs.\n#pragma use_dxc\n'
+    const header = '// SPDX-License-Identifier: Apache-2.0\n// Generated from pinned TinyNeDO; see NOTICE and Tools~/compile-shaders.mjs.\n#pragma use_dxc\n'
       + Object.values(entries).map(v => `#pragma kernel ${v.name}`).join('\n') + '\n';
     const text = header + result.code;
     fs.writeFileSync(new URL(`${name}.compute`, output), text);

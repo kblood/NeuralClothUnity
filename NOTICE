@@ -13,8 +13,11 @@ Apache License 2.0. Original LICENSE and NOTICE are in ThirdParty~/TinyNeDO.
 Adaptations in this repository: indexed triangle mesh and graph preprocessing
 translated to engine-free C#, additional malformed-input validation; v3/VT/EE/DAT
 dispatch sequence translated from step_sequence.js. The model, reference WGSL
-and reference JavaScript retain their pinned upstream bytes. Runtime/Shaders
+and reference JavaScript retain their pinned upstream bytes. Runtime/Resources
 contains generated HLSL translations, with Unity kernel/DXC declarations added.
+New Unity buffer allocation, bindings, rendering, capsule input, bounded clock,
+quality selection and a basic CPU edge-projection fallback are included. The
+fallback is not NeDO and has no learned updates or self-contact.
 
 Build tool: naga-wasm 31.1.0, https://github.com/kekkon-nexus/naga-wasm
 MIT OR Apache-2.0; this project elects Apache-2.0. Licence retained in
@@ -31,5 +34,5 @@ NeDO is the research on which TinyNeDO is based. The official NeDO model/code is
 not copied here; TinyNeDO v3 is a different, separately trained architecture.
 
 No CharacterCreator GPL code, game assets, SMPL assets or training datasets are
-included. The procedural sample garment will be original CC0 content; it is not
+included. The procedural sample garment is original CC0 content; it is not
 our game's trenchcoat or body. Sample asset rights are separate from code rights.

@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup><TargetFramework>netstandard2.1</TargetFramework><LangVersion>9.0</LangVersion><EnableDefaultCompileItems>false</EnableDefaultCompileItems></PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../NeuralCloth.Core/NeuralCloth.Core.csproj" />
+    <Compile Include="../../../Runtime/Unity/*.cs" />
+    <Reference Include="UnityEngine.CoreModule"><HintPath>$(UnityManagedDir)/UnityEngine.CoreModule.dll</HintPath></Reference>
+    <Reference Include="UnityEngine.PhysicsModule"><HintPath>$(UnityManagedDir)/UnityEngine.PhysicsModule.dll</HintPath></Reference>
+    <Reference Include="UnityEngine.AnimationModule"><HintPath>$(UnityManagedDir)/UnityEngine.AnimationModule.dll</HintPath></Reference>
+  </ItemGroup>
+  <Target Name="RequireUnityReferences" BeforeTargets="ResolveReferences">
+    <Error Condition="!Exists('$(UnityManagedDir)/UnityEngine.CoreModule.dll')" Text="Pass UnityManagedDir pointing to installed UnityEngine reference assemblies. This check never starts the editor." />
+  </Target>
+</Project>

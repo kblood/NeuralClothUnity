@@ -1,0 +1,26 @@
+// SPDX-License-Identifier: Apache-2.0
+#pragma kernel BuildNormals
+ByteAddressBuffer _Positions;
+ByteAddressBuffer _Faces;
+ByteAddressBuffer _FaceRow;
+ByteAddressBuffer _FaceIds;
+RWByteAddressBuffer _Normals;
+uint _VertexCount;
+[numthreads(64,1,1)]
+void BuildNormals(uint3 dispatch : SV_DispatchThreadID)
+{
+    uint v = dispatch.x; if (v >= _VertexCount) return;
+    uint begin = _FaceRow.Load(v * 4), end = _FaceRow.Load((v + 1) * 4);
+    float3 sum = 0;
+    for (uint k = begin; k < end; k++)
+    {
+        uint face = _FaceIds.Load(k * 4); uint4 indices = _Faces.Load4(face * 16);
+        float3 a = asfloat(_Positions.Load3(indices.x * 16));
+        float3 b = asfloat(_Positions.Load3(indices.y * 16));
+        float3 c = asfloat(_Positions.Load3(indices.z * 16));
+        sum += cross(b-a,c-a);
+    }
+    float length2 = dot(sum,sum);
+    float3 normal = length2 > 1e-16 ? sum * rsqrt(length2) : float3(0,0,1);
+    _Normals.Store4(v*16,asuint(float4(normal,0)));
+}

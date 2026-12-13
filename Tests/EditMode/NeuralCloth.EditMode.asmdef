@@ -1,0 +1,1 @@
+{"name":"NeuralCloth.EditMode","references":["NeuralCloth.Core","NeuralCloth.Unity"],"includePlatforms":["Editor"],"optionalUnityReferences":["TestAssemblies"]}

@@ -7,5 +7,6 @@
   "author": "kblood",
   "license": "Apache-2.0",
   "keywords": ["cloth", "compute", "physics", "neural"],
+  "dependencies": { "com.unity.render-pipelines.universal": "17.3.0" },
   "samples": [{"displayName":"Cloth and animated capsules", "description":"Original procedural CC0 cloth demonstration.", "path":"Samples~/ClothAndCapsules"}]
 }

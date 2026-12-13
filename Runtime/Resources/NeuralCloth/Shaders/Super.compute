@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Generated from pinned TinyNeDO; see NOTICE and tools/compile-shaders.mjs.
+// Generated from pinned TinyNeDO; see NOTICE and Tools~/compile-shaders.mjs.
 #pragma use_dxc
 #pragma kernel super_hop1_
 #pragma kernel super_hop2_
