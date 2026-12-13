@@ -60,9 +60,21 @@ does not implement liquid, glass fracture, volumetric soft bodies or dents.
 deformed after anchor correction and increased solver work. At the tried settings,
 p99 edge stretch was 9.63× (2×8), 5.90× (4×16) or 6.45× (stiffer 2×8), compared with
 1.28× for the existing CPU solver. The 4×16 case took about 37 ms GPU in WebGPU.
-It is not suitable for that coat at those settings. This does not establish a
-failure of the general NeDO method. Official NeDO has not yet been tested on our
-garments; these coat measurements apply only to TinyNeDO v3. No game solver or
+An additional TinyNeDO run at 5 substeps of 1/300 s and 8 iterations improved p99
+stretch to 4.59×, but the front panels still pulled back. It took about 25.2 ms
+GPU compute per 60 Hz frame in WebGPU on the shared PC. It remains unsuitable
+for that coat at those settings.
+
+A separate offline test of the **official 113,574-parameter checkpoint** on the
+same coat/capsule trajectories produced 1.45× p99 stretch at 5×20, versus 1.28×
+for the current CPU solver. Its hem still bunched; it penetrated the unpadded
+capsules less. The input overlaps two fixed pins, so this is a comparison on
+existing game input, not a clean physical validation. Full-body-mesh trials had
+two fixed pins about 17 mm inside the body and are **invalid input**, excluded
+from any method verdict. Shared-PC CUDA event intervals included CPU enqueue
+gaps; an isolated speed comparison was not established. These findings do not
+establish a failure of the general NeDO method or fitness for all garments.
+The official network is **not included in this package**. No game solver or
 game garment is included here.
 
 ## Validation and cost
