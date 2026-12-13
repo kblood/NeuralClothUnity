@@ -1,0 +1,116 @@
+// SPDX-License-Identifier: Apache-2.0
+// Generated from pinned TinyNeDO; see NOTICE and tools/compile-shaders.mjs.
+#pragma use_dxc
+#pragma kernel tet_elastic_grad
+struct TetParams {
+    uint num_tets;
+    uint _p0_;
+    uint _p1_;
+    uint _p2_;
+};
+
+static const float GRAD_FIX_LIMIT = 16777216.0;
+
+cbuffer tp : register(b0) { TetParams tp; }
+ByteAddressBuffer tets : register(t1);
+ByteAddressBuffer tet_dm_inv : register(t2);
+ByteAddressBuffer tet_mat : register(t3);
+ByteAddressBuffer candidate : register(t4);
+RWByteAddressBuffer grad_acc : register(u5);
+
+uint naga_f2u32(float value) {
+    return uint(clamp(value, 0.0, 4294967000.0));
+}
+
+void grad_fix_add(uint word, float c)
+{
+    uint lo = (uint)0;
+    uint hi = (uint)0;
+
+    if ((c == 0.0)) {
+        return;
+    }
+    float m = abs(c);
+    if (!((m < GRAD_FIX_LIMIT))) {
+        uint _e15; grad_acc.InterlockedOr(((word & 4294967288u) + 3u)*4, 1u, _e15);
+        return;
+    }
+    float hm = floor(m);
+    lo = naga_f2u32(round(((m - hm) * 4294967300.0)));
+    hi = naga_f2u32(hm);
+    if ((c < 0.0)) {
+        uint _e27 = hi;
+        uint _e31 = lo;
+        hi = (~(_e27) + ((_e31 == 0u) ? 1u : 0u));
+        uint _e37 = lo;
+        lo = (0u - _e37);
+    }
+    uint _e41 = lo;
+    uint _e42; grad_acc.InterlockedAdd(word*4, _e41, _e42);
+    uint _e43 = hi;
+    uint _e46 = lo;
+    uint dh = (_e43 + ((_e42 > ~(_e46)) ? 1u : 0u));
+    if ((dh != 0u)) {
+        uint _e57; grad_acc.InterlockedAdd((word + 4u)*4, dh, _e57);
+        return;
+    } else {
+        return;
+    }
+}
+
+void add_tet_grad(uint v_idx, float3 g)
+{
+    uint base = (v_idx * 8u);
+    grad_fix_add((base + 0u), g.x);
+    grad_fix_add((base + 1u), g.y);
+    grad_fix_add((base + 2u), g.z);
+    return;
+}
+
+[numthreads(64, 1, 1)]
+void tet_elastic_grad(uint3 gid : SV_DispatchThreadID)
+{
+    uint ti = gid.x;
+    uint _e4 = tp.num_tets;
+    if ((ti >= _e4)) {
+        return;
+    }
+    uint4 t = asuint(tets.Load4(ti*16));
+    float4 _e12 = asfloat(candidate.Load4(t.x*16));
+    float3 x0_ = _e12.xyz;
+    float4 _e17 = asfloat(candidate.Load4(t.y*16));
+    float3 d1_ = (_e17.xyz - x0_);
+    float4 _e23 = asfloat(candidate.Load4(t.z*16));
+    float3 d2_ = (_e23.xyz - x0_);
+    float4 _e29 = asfloat(candidate.Load4(t.w*16));
+    float3 d3_ = (_e29.xyz - x0_);
+    float4 _e38 = asfloat(tet_dm_inv.Load4(((ti * 3u) + 0u)*16));
+    float3 r0_ = _e38.xyz;
+    float4 _e46 = asfloat(tet_dm_inv.Load4(((ti * 3u) + 1u)*16));
+    float3 r1_ = _e46.xyz;
+    float4 _e54 = asfloat(tet_dm_inv.Load4(((ti * 3u) + 2u)*16));
+    float3 r2_ = _e54.xyz;
+    float3 f0_ = (((d1_ * r0_.x) + (d2_ * r1_.x)) + (d3_ * r2_.x));
+    float3 f1_ = (((d1_ * r0_.y) + (d2_ * r1_.y)) + (d3_ * r2_.y));
+    float3 f2_ = (((d1_ * r0_.z) + (d2_ * r1_.z)) + (d3_ * r2_.z));
+    float3 c0_ = cross(f1_, f2_);
+    float3 c1_ = cross(f2_, f0_);
+    float3 c2_ = cross(f0_, f1_);
+    float J = dot(f0_, c0_);
+    float4 mat = asfloat(tet_mat.Load4(ti*16));
+    float vol = mat.x;
+    float mu = mat.y;
+    float lam = mat.z;
+    float scale_j = (lam * ((J - 1.0) - (mu / max(lam, 1e-6))));
+    float3 p0_ = (vol * ((mu * f0_) + (scale_j * c0_)));
+    float3 p1_ = (vol * ((mu * f1_) + (scale_j * c1_)));
+    float3 p2_ = (vol * ((mu * f2_) + (scale_j * c2_)));
+    float3 g1_ = (((p0_ * r0_.x) + (p1_ * r0_.y)) + (p2_ * r0_.z));
+    float3 g2_ = (((p0_ * r1_.x) + (p1_ * r1_.y)) + (p2_ * r1_.z));
+    float3 g3_ = (((p0_ * r2_.x) + (p1_ * r2_.y)) + (p2_ * r2_.z));
+    add_tet_grad(t.x, ((-(g1_) - g2_) - g3_));
+    add_tet_grad(t.y, g1_);
+    add_tet_grad(t.z, g2_);
+    add_tet_grad(t.w, g3_);
+    return;
+}

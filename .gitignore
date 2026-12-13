@@ -1,0 +1,11 @@
+**/bin/
+**/obj/
+**/node_modules/
+**/Library/
+**/Temp/
+**/Logs/
+**/UserSettings/
+**/Builds/
+test-results/
+.unity-run-external.lock
+AGENTS.local.md

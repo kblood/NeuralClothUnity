@@ -1,0 +1,34 @@
+{
+  "TinyNeDO": {
+    "repo": "https://github.com/wrong-nebula/tinyNeDO",
+    "commit": "f75915d6b3a58e9aceff3924bcd55795c2e20c84",
+    "license": "Apache-2.0",
+    "files": {
+      "LICENSE": "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4",
+      "NOTICE": "458cd4b6bbda2932d4ba23c1ea7f10c0c40af1eaadaaa0438cbac383ee80e0c4",
+      "mesh.js": "0166f73e9a4edf65b00f4cfbcdaac8168f5ee03c2b4f7d8256f142f28f413596",
+      "step_sequence.js": "709837769d18cc124e71b9cfd2d231b4dc4a10929af906a0378978c4eedd9021",
+      "engine.js": "6212f0525ca07d24b9c2b7e7f04e29d4b92953a058d0af319d203db195c232a2",
+      "broadphase.js": "798d18f5e220d612c9b9c09f33213c7bb7f17f21e2fe17ae2c367937685d3d9e",
+      "uniforms.js": "f91ecf9002dba31b0fedc86b96bb83b839e086e5799dc3245c980c850c74bccc",
+      "shaders/physics_grad.wgsl": "1a195fa6c8a65406c6a07c45964c25ec0ec42a237b8b4dad603ffc67289a6191",
+      "shaders/planar_dat.wgsl": "58f8af79a54c04af274c9e2386835a5eb7823a79fd1e2b6ff4cb43da7df3cdbc",
+      "shaders/tet_grad.wgsl": "939c445e8b12ebd97565f10ef1fc2e24067a29b65bb87ac44581109fe1e0df73",
+      "shaders/tiny_nedo_v2.wgsl": "cf197f422c62ad7f549b5518228bf7fcf21a6a9a5eb56754866f4294c3f36cd1",
+      "shaders/tiny_nedo_v2_f16.wgsl": "0c1125be8f67068367b5dcd6cd8ab18c4ef8c1406208bc4bf9090a5e9d006269",
+      "shaders/tiny_nedo_v2_f16_subgroups.wgsl": "c6cd505bbe636ee6039d21074ef3c59e1743a365ae3d7e06bf4f51a8649baaf5",
+      "shaders/tiny_nedo_v3_super.wgsl": "f1889f7c3ff2e92a24cfa90a81a3ae9bc99d311a94fef57dac71142a1debcbb8",
+      "weights/tiny_nedo_v3_w32.f32.bin": "72b518e2f42c788a4bb2090f354611052b607dc972e4bbea0f942b801737a9b1",
+      "weights/tiny_nedo_v3_w32.f16.bin": "d700d18e84e3bcfa5d6d875dee2042414ba02f8734d7bcb8e3e0b428b81731a6",
+      "weights/tiny_nedo_v3_w32.manifest.json": "b7ff7415b211b6df3cc5684ee0472a5f5d87b160345a4b0ca1c86e30022c2245"
+    }
+  },
+  "NeDO": {
+    "repo": "https://github.com/zhojyu/nedo",
+    "commit": "8124a20d8c7964363c15894e8ec17691702f2ab3",
+    "license": "Apache-2.0",
+    "files": {
+      "LICENSE": "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4"
+    }
+  }
+}

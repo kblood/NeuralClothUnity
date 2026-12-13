@@ -1,0 +1,35 @@
+Neural Cloth Unity
+Copyright 2026 Neural Cloth Unity contributors
+Licensed under Apache License 2.0; see LICENSE.
+
+This is an unofficial independent Unity implementation. It is not affiliated with,
+endorsed by, or an official release of NVIDIA, Newton or the NeDO authors.
+
+TinyNeDO
+Copyright 2026 wrong-nebula
+https://github.com/wrong-nebula/tinyNeDO
+Pinned commit: f75915d6b3a58e9aceff3924bcd55795c2e20c84
+Apache License 2.0. Original LICENSE and NOTICE are in ThirdParty~/TinyNeDO.
+Adaptations in this repository: indexed triangle mesh and graph preprocessing
+translated to engine-free C#, additional malformed-input validation; v3/VT/EE/DAT
+dispatch sequence translated from step_sequence.js. The model, reference WGSL
+and reference JavaScript retain their pinned upstream bytes. Runtime/Shaders
+contains generated HLSL translations, with Unity kernel/DXC declarations added.
+
+Build tool: naga-wasm 31.1.0, https://github.com/kekkon-nexus/naga-wasm
+MIT OR Apache-2.0; this project elects Apache-2.0. Licence retained in
+ThirdParty~/Naga/LICENSE-APACHE. It is a build-only dependency, not a Unity runtime
+dependency. Compiler version and source/output hashes accompany the generated
+shaders. Generated HLSL is not yet validated by the Unity importer/player.
+
+Neural Deformable Optimizer (NeDO), by Jingyu Zhou, Chenyang Zhou, Junjie Cao,
+Miles Macklin and Anka He Chen
+https://github.com/zhojyu/nedo
+Audited commit: 8124a20d8c7964363c15894e8ec17691702f2ab3
+Apache License 2.0. Original LICENSE is in ThirdParty~/NeDO.
+NeDO is the research on which TinyNeDO is based. The official NeDO model/code is
+not copied here; TinyNeDO v3 is a different, separately trained architecture.
+
+No CharacterCreator GPL code, game assets, SMPL assets or training datasets are
+included. The procedural sample garment will be original CC0 content; it is not
+our game's trenchcoat or body. Sample asset rights are separate from code rights.

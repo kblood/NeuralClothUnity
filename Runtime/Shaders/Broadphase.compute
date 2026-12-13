@@ -1,0 +1,403 @@
+// SPDX-License-Identifier: Apache-2.0
+// Generated from pinned TinyNeDO; see NOTICE and tools/compile-shaders.mjs.
+#pragma use_dxc
+#pragma kernel bp_check
+#pragma kernel scan_add
+#pragma kernel scan_blocks
+#pragma kernel build_indirect
+struct ScanParams {
+    uint n;
+    uint src;
+    uint dst_;
+    uint _p;
+};
+
+struct CheckParams {
+    uint vt_cap;
+    uint ee_cap;
+    uint num_verts;
+    uint num_edges;
+    uint state;
+    uint has_ee;
+    uint _p1_;
+    uint _p2_;
+};
+
+cbuffer sp : register(b0) { ScanParams sp; }
+RWByteAddressBuffer data : register(u1);
+RWByteAddressBuffer block_sums : register(u2);
+groupshared uint wsum[256];
+cbuffer cp : register(b3) { CheckParams cp; }
+RWByteAddressBuffer pair_counts : register(u4);
+RWByteAddressBuffer vt_table : register(u5);
+RWByteAddressBuffer ee_table : register(u6);
+RWByteAddressBuffer args : register(u7);
+
+void set_args(uint i, uint x_1)
+{
+    args.Store((4u * i)*4, asuint(x_1));
+    args.Store(((4u * i) + 1u)*4, asuint(1u));
+    args.Store(((4u * i) + 2u)*4, asuint(1u));
+    args.Store(((4u * i) + 3u)*4, asuint(0u));
+    return;
+}
+
+[numthreads(256, 1, 1)]
+void scan_blocks(uint3 wid : SV_GroupID, uint li : SV_GroupIndex)
+{
+    [loop]
+    for (uint zero_flat_index = li; zero_flat_index < 256u; zero_flat_index += 256u) {
+        uint zero_index = zero_flat_index;
+        wsum[zero_index] = (uint)0;
+    }
+    GroupMemoryBarrierWithGroupSync();
+    uint4 v = (0u).xxxx;
+    uint k = 0u;
+    uint o = 1u;
+    uint x = (uint)0;
+    uint run = (uint)0;
+    uint k_1 = 0u;
+
+    uint base = ((wid.x * 1024u) + (li * 4u));
+    uint2 loop_bound = uint2(4294967295u, 4294967295u);
+    bool loop_init = true;
+    while(true) {
+        if (all(loop_bound == uint2(0u, 0u))) { break; }
+        loop_bound -= uint2(loop_bound.y == 0u, 1u);
+        if (!loop_init) {
+            uint _e34 = k;
+            k = (_e34 + 1u);
+        }
+        loop_init = false;
+        uint _e13 = k;
+        if ((_e13 < 4u)) {
+        } else {
+            break;
+        }
+        {
+            uint _e16 = k;
+            uint _e20 = sp.n;
+            if (((base + _e16) < _e20)) {
+                uint _e22 = k;
+                uint _e27 = sp.src;
+                uint _e29 = k;
+                uint _e32 = asuint(data.Load(((_e27 + base) + _e29)*4));
+                v[min(uint(_e22), 3u)] = _e32;
+            }
+        }
+    }
+    uint _e37 = v.x;
+    uint _e39 = v.y;
+    uint _e42 = v.z;
+    uint _e45 = v.w;
+    uint t = (((_e37 + _e39) + _e42) + _e45);
+    wsum[min(uint(li), 255u)] = t;
+    GroupMemoryBarrierWithGroupSync();
+    uint2 loop_bound_1 = uint2(4294967295u, 4294967295u);
+    bool loop_init_1 = true;
+    while(true) {
+        if (all(loop_bound_1 == uint2(0u, 0u))) { break; }
+        loop_bound_1 -= uint2(loop_bound_1.y == 0u, 1u);
+        if (!loop_init_1) {
+            uint _e68 = o;
+            o = (_e68 << 1u);
+        }
+        loop_init_1 = false;
+        uint _e51 = o;
+        if ((_e51 < 256u)) {
+        } else {
+            break;
+        }
+        {
+            x = 0u;
+            uint _e56 = o;
+            if ((li >= _e56)) {
+                uint _e59 = o;
+                uint _e62 = wsum[min(uint((li - _e59)), 255u)];
+                x = _e62;
+            }
+            GroupMemoryBarrierWithGroupSync();
+            uint _e65 = wsum[min(uint(li), 255u)];
+            uint _e66 = x;
+            wsum[min(uint(li), 255u)] = (_e65 + _e66);
+            GroupMemoryBarrierWithGroupSync();
+        }
+    }
+    uint _e73 = wsum[min(uint(li), 255u)];
+    run = (_e73 - t);
+    uint2 loop_bound_2 = uint2(4294967295u, 4294967295u);
+    bool loop_init_2 = true;
+    while(true) {
+        if (all(loop_bound_2 == uint2(0u, 0u))) { break; }
+        loop_bound_2 -= uint2(loop_bound_2.y == 0u, 1u);
+        if (!loop_init_2) {
+            uint _e102 = k_1;
+            k_1 = (_e102 + 1u);
+        }
+        loop_init_2 = false;
+        uint _e78 = k_1;
+        if ((_e78 < 4u)) {
+        } else {
+            break;
+        }
+        {
+            uint _e81 = k_1;
+            uint _e85 = sp.n;
+            if (((base + _e81) < _e85)) {
+                uint _e90 = sp.dst_;
+                uint _e92 = k_1;
+                uint _e95 = run;
+                data.Store(((_e90 + base) + _e92)*4, asuint(_e95));
+            }
+            uint _e96 = run;
+            uint _e97 = k_1;
+            uint _e99 = v[min(uint(_e97), 3u)];
+            run = (_e96 + _e99);
+        }
+    }
+    if ((li == 255u)) {
+        uint _e111 = wsum[255];
+        block_sums.Store(wid.x*4, asuint(_e111));
+        return;
+    } else {
+        return;
+    }
+}
+
+[numthreads(256, 1, 1)]
+void scan_add(uint3 wid_1 : SV_GroupID, uint li_1 : SV_GroupIndex)
+{
+    [loop]
+    for (uint zero_flat_index_1 = li_1; zero_flat_index_1 < 256u; zero_flat_index_1 += 256u) {
+        uint zero_index_1 = zero_flat_index_1;
+        wsum[zero_index_1] = (uint)0;
+    }
+    GroupMemoryBarrierWithGroupSync();
+    uint acc = 0u;
+    uint j = (uint)0;
+    uint o_1 = 128u;
+    uint k_2 = 0u;
+
+    j = li_1;
+    uint2 loop_bound_3 = uint2(4294967295u, 4294967295u);
+    bool loop_init_3 = true;
+    while(true) {
+        if (all(loop_bound_3 == uint2(0u, 0u))) { break; }
+        loop_bound_3 -= uint2(loop_bound_3.y == 0u, 1u);
+        if (!loop_init_3) {
+            uint _e14 = j;
+            j = (_e14 + 256u);
+        }
+        loop_init_3 = false;
+        uint _e5 = j;
+        if ((_e5 < wid_1.x)) {
+        } else {
+            break;
+        }
+        {
+            uint _e8 = acc;
+            uint _e10 = j;
+            uint _e12 = asuint(block_sums.Load(_e10*4));
+            acc = (_e8 + _e12);
+        }
+    }
+    uint _e19 = acc;
+    wsum[min(uint(li_1), 255u)] = _e19;
+    GroupMemoryBarrierWithGroupSync();
+    uint2 loop_bound_4 = uint2(4294967295u, 4294967295u);
+    bool loop_init_4 = true;
+    while(true) {
+        if (all(loop_bound_4 == uint2(0u, 0u))) { break; }
+        loop_bound_4 -= uint2(loop_bound_4.y == 0u, 1u);
+        if (!loop_init_4) {
+            uint _e36 = o_1;
+            o_1 = (_e36 >> 1u);
+        }
+        loop_init_4 = false;
+        uint _e22 = o_1;
+        if ((_e22 > 0u)) {
+        } else {
+            break;
+        }
+        {
+            uint _e25 = o_1;
+            if ((li_1 < _e25)) {
+                uint _e29 = wsum[min(uint(li_1), 255u)];
+                uint _e31 = o_1;
+                uint _e34 = wsum[min(uint((li_1 + _e31)), 255u)];
+                wsum[min(uint(li_1), 255u)] = (_e29 + _e34);
+            }
+            GroupMemoryBarrierWithGroupSync();
+        }
+    }
+    uint off = wsum[0];
+    uint base_1 = ((wid_1.x * 1024u) + (li_1 * 4u));
+    uint2 loop_bound_5 = uint2(4294967295u, 4294967295u);
+    bool loop_init_5 = true;
+    while(true) {
+        if (all(loop_bound_5 == uint2(0u, 0u))) { break; }
+        loop_bound_5 -= uint2(loop_bound_5.y == 0u, 1u);
+        if (!loop_init_5) {
+            uint _e70 = k_2;
+            k_2 = (_e70 + 1u);
+        }
+        loop_init_5 = false;
+        uint _e50 = k_2;
+        if ((_e50 < 4u)) {
+        } else {
+            break;
+        }
+        {
+            uint _e53 = k_2;
+            uint _e57 = sp.n;
+            if (((base_1 + _e53) < _e57)) {
+                uint _e62 = sp.dst_;
+                uint _e64 = k_2;
+                uint _e67 = asuint(data.Load(((_e62 + base_1) + _e64)*4));
+                data.Store(((_e62 + base_1) + _e64)*4, asuint((_e67 + off)));
+            }
+        }
+    }
+    return;
+}
+
+uint naga_div(uint lhs, uint rhs) {
+    return lhs / (rhs == 0u ? 1u : rhs);
+}
+
+[numthreads(1, 1, 1)]
+void bp_check()
+{
+    bool local = (bool)0;
+    uint vb = 0u;
+    uint vq = 0u;
+    uint eb = 0u;
+    uint eq = 0u;
+    bool local_1 = (bool)0;
+
+    uint s = cp.state;
+    uint _e7 = asuint(vt_table.Load((s + 3u)*4));
+    if ((_e7 != 0u)) {
+        vt_table.Store((s + 3u)*4, asuint(0u));
+        uint _e23 = asuint(vt_table.Load((s + 4u)*4));
+        uint _e26 = asuint(pair_counts.Load(0));
+        vt_table.Store((s + 4u)*4, asuint(max(_e23, _e26)));
+        uint _e32 = asuint(vt_table.Load((s + 6u)*4));
+        vt_table.Store((s + 6u)*4, asuint((_e32 + 1u)));
+        uint _e43 = asuint(vt_table.Load((s + 7u)*4));
+        uint _e48 = asuint(vt_table.Load((s + 0u)*4));
+        vt_table.Store((s + 7u)*4, asuint(max(_e43, _e48)));
+        uint _e54 = asuint(vt_table.Load((s + 0u)*4));
+        uint _e59 = asuint(vt_table.Load((s + 2u)*4));
+        if ((_e54 > _e59)) {
+            uint _e65 = asuint(vt_table.Load((s + 8u)*4));
+            vt_table.Store((s + 8u)*4, asuint((_e65 + 1u)));
+        }
+    }
+    uint _e70 = cp.has_ee;
+    if ((_e70 != 0u)) {
+        uint _e79 = asuint(ee_table.Load((s + 3u)*4));
+        local = (_e79 != 0u);
+    } else {
+        local = false;
+    }
+    bool _e83 = local;
+    if (_e83) {
+        ee_table.Store((s + 3u)*4, asuint(0u));
+        uint _e97 = asuint(ee_table.Load((s + 4u)*4));
+        uint _e100 = asuint(pair_counts.Load(4));
+        ee_table.Store((s + 4u)*4, asuint(max(_e97, _e100)));
+        uint _e106 = asuint(ee_table.Load((s + 6u)*4));
+        ee_table.Store((s + 6u)*4, asuint((_e106 + 1u)));
+        uint _e117 = asuint(ee_table.Load((s + 7u)*4));
+        uint _e122 = asuint(ee_table.Load((s + 0u)*4));
+        ee_table.Store((s + 7u)*4, asuint(max(_e117, _e122)));
+        uint _e128 = asuint(ee_table.Load((s + 0u)*4));
+        uint _e133 = asuint(ee_table.Load((s + 2u)*4));
+        if ((_e128 > _e133)) {
+            uint _e139 = asuint(ee_table.Load((s + 8u)*4));
+            ee_table.Store((s + 8u)*4, asuint((_e139 + 1u)));
+        }
+    }
+    uint _e148 = asuint(pair_counts.Load(0));
+    uint _e151 = cp.vt_cap;
+    if ((_e148 > _e151)) {
+        uint _e157 = asuint(vt_table.Load((s + 5u)*4));
+        vt_table.Store((s + 5u)*4, asuint((_e157 + 1u)));
+        vt_table.Store((s + 1u)*4, asuint(0u));
+        uint _e167 = cp.num_verts;
+        vb = naga_div((_e167 + 1023u), 1024u);
+        uint _e174 = cp.num_verts;
+        vq = naga_div((_e174 + 63u), 64u);
+    }
+    uint _e180 = vb;
+    set_args(0u, _e180);
+    uint _e182 = vb;
+    set_args(1u, _e182);
+    uint _e184 = vq;
+    set_args(2u, _e184);
+    uint _e191 = cp.has_ee;
+    if ((_e191 != 0u)) {
+        uint _e198 = asuint(pair_counts.Load(4));
+        uint _e201 = cp.ee_cap;
+        local_1 = (_e198 > _e201);
+    } else {
+        local_1 = false;
+    }
+    bool _e204 = local_1;
+    if (_e204) {
+        uint _e209 = asuint(ee_table.Load((s + 5u)*4));
+        ee_table.Store((s + 5u)*4, asuint((_e209 + 1u)));
+        ee_table.Store((s + 1u)*4, asuint(0u));
+        uint _e219 = cp.num_edges;
+        eb = naga_div((_e219 + 1023u), 1024u);
+        uint _e226 = cp.num_edges;
+        eq = naga_div((_e226 + 63u), 64u);
+    }
+    uint _e232 = eb;
+    set_args(3u, _e232);
+    uint _e234 = eb;
+    set_args(4u, _e234);
+    uint _e236 = eq;
+    set_args(5u, _e236);
+    return;
+}
+
+[numthreads(1, 1, 1)]
+void build_indirect()
+{
+    uint vt = (uint)0;
+    uint ee = (uint)0;
+
+    uint s_1 = cp.state;
+    uint _e5 = asuint(pair_counts.Load(0));
+    vt = _e5;
+    uint _e7 = vt;
+    uint _e10 = cp.vt_cap;
+    if ((_e7 > _e10)) {
+        uint _e16 = asuint(vt_table.Load((s_1 + 1u)*4));
+        vt = _e16;
+    }
+    uint _e19 = asuint(pair_counts.Load(4));
+    ee = _e19;
+    uint _e23 = cp.has_ee;
+    if ((_e23 == 0u)) {
+        ee = 0u;
+    } else {
+        uint _e27 = ee;
+        uint _e30 = cp.ee_cap;
+        if ((_e27 > _e30)) {
+            uint _e36 = asuint(ee_table.Load((s_1 + 1u)*4));
+            ee = _e36;
+        }
+    }
+    uint _e39 = vt;
+    pair_counts.Store(0, asuint(_e39));
+    uint _e42 = ee;
+    pair_counts.Store(4, asuint(_e42));
+    uint _e44 = vt;
+    set_args(0u, naga_div((_e44 + 63u), 64u));
+    uint _e50 = ee;
+    set_args(1u, naga_div((_e50 + 63u), 64u));
+    return;
+}

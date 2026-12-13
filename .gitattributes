@@ -1,0 +1,4 @@
+* text=auto
+ThirdParty~/** -text
+*.bytes -text
+*.bin -text

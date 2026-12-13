@@ -1,0 +1,643 @@
+// SPDX-License-Identifier: Apache-2.0
+// Generated from pinned TinyNeDO; see NOTICE and tools/compile-shaders.mjs.
+#pragma use_dxc
+#pragma kernel dat_commit_scale
+#pragma kernel dat_apply_pred
+#pragma kernel dat_ee_truncate
+#pragma kernel finish_step
+#pragma kernel dat_init
+#pragma kernel dat_apply_and_accept
+#pragma kernel dat_vt_truncate
+struct DatParams {
+    uint num_verts;
+    uint num_faces;
+    float dt;
+    float gamma;
+    float safe_radius;
+    float sphere_r;
+    float floor_y;
+    uint num_capsules;
+    float4 sphere_pos;
+    float4 box_pos;
+    float4 box_half;
+    float4 box_rot0_;
+    float4 box_rot1_;
+    float4 box_rot2_;
+};
+
+struct Capsule {
+    float4 p0_r;
+    float4 p1_pad;
+    float4 vel;
+};
+
+struct CapsuleSet {
+    uint count;
+    uint _p0_;
+    uint _p1_;
+    uint _p2_;
+    Capsule caps[32];
+};
+
+static const float SEP_EPS = 1e-6;
+
+cbuffer dat : register(b0) { DatParams dat; }
+ByteAddressBuffer faces : register(t1);
+ByteAddressBuffer vt_pairs : register(t2);
+ByteAddressBuffer pair_counts : register(t3);
+ByteAddressBuffer edges : register(t4);
+ByteAddressBuffer ee_pairs : register(t5);
+cbuffer cap_set : register(b6) { CapsuleSet cap_set; }
+RWByteAddressBuffer pos_curr : register(u0, space1);
+RWByteAddressBuffer vel_curr : register(u1, space1);
+RWByteAddressBuffer candidate : register(u2, space1);
+ByteAddressBuffer update_in : register(t3, space1);
+ByteAddressBuffer raw_grad : register(t4, space1);
+RWByteAddressBuffer last_grad : register(u5, space1);
+RWByteAddressBuffer last_update : register(u6, space1);
+RWByteAddressBuffer log_scale : register(u7, space1);
+RWByteAddressBuffer frac_u32_ : register(u8, space1);
+
+float plane_truncation_t(float3 v, float3 dv, float3 n, float3 d, float gamma, float eps)
+{
+    float s0_ = (dot(n, (v - d)) - eps);
+    float s1_ = (s0_ + dot(n, dv));
+    if ((s0_ < 0.0)) {
+        return ((s1_ >= s0_) ? 1.0 : 0.0);
+    }
+    if ((s1_ >= 0.0)) {
+        return 1.0;
+    }
+    return clamp(((s0_ / max((s0_ - s1_), 1e-20)) * gamma), 0.0, 1.0);
+}
+
+void clip_vertex(uint v_idx, float3 p, float3 dp, float3 n_1, float3 plane)
+{
+    float _e7 = dat.gamma;
+    const float _e9 = plane_truncation_t(p, dp, n_1, plane, _e7, SEP_EPS);
+    if ((_e9 < 1.0)) {
+        uint _e15; frac_u32_.InterlockedMin(v_idx*4, asuint(_e9), _e15);
+        return;
+    } else {
+        return;
+    }
+}
+
+float3 tri_closest_pt(float3 a, float3 b, float3 c, float3 p_1)
+{
+    bool local_4 = (bool)0;
+    bool local_5 = (bool)0;
+    bool local_6 = (bool)0;
+    bool local_7 = (bool)0;
+    bool local_8 = (bool)0;
+    bool local_9 = (bool)0;
+    bool local_10 = (bool)0;
+    bool local_11 = (bool)0;
+    bool local_12 = (bool)0;
+
+    float3 ab = (b - a);
+    float3 ac = (c - a);
+    float3 ap = (p_1 - a);
+    float d1_ = dot(ab, ap);
+    float d2_ = dot(ac, ap);
+    if ((d1_ <= 0.0)) {
+        local_4 = (d2_ <= 0.0);
+    } else {
+        local_4 = false;
+    }
+    bool _e16 = local_4;
+    if (_e16) {
+        return a;
+    }
+    float3 bp = (p_1 - b);
+    float d3_ = dot(ab, bp);
+    float d4_ = dot(ac, bp);
+    if ((d3_ >= 0.0)) {
+        local_5 = (d4_ <= d3_);
+    } else {
+        local_5 = false;
+    }
+    bool _e26 = local_5;
+    if (_e26) {
+        return b;
+    }
+    float vc = ((d1_ * d4_) - (d3_ * d2_));
+    if ((vc <= 0.0)) {
+        local_6 = (d1_ >= 0.0);
+    } else {
+        local_6 = false;
+    }
+    bool _e37 = local_6;
+    if (_e37) {
+        local_7 = (d3_ <= 0.0);
+    } else {
+        local_7 = false;
+    }
+    bool _e43 = local_7;
+    if (_e43) {
+        return (a + ((d1_ / (d1_ - d3_)) * ab));
+    }
+    float3 cp = (p_1 - c);
+    float d5_ = dot(ab, cp);
+    float d6_ = dot(ac, cp);
+    if ((d6_ >= 0.0)) {
+        local_8 = (d5_ <= d6_);
+    } else {
+        local_8 = false;
+    }
+    bool _e57 = local_8;
+    if (_e57) {
+        return c;
+    }
+    float vb = ((d5_ * d2_) - (d1_ * d6_));
+    if ((vb <= 0.0)) {
+        local_9 = (d2_ >= 0.0);
+    } else {
+        local_9 = false;
+    }
+    bool _e68 = local_9;
+    if (_e68) {
+        local_10 = (d6_ <= 0.0);
+    } else {
+        local_10 = false;
+    }
+    bool _e74 = local_10;
+    if (_e74) {
+        return (a + ((d2_ / (d2_ - d6_)) * ac));
+    }
+    float va = ((d3_ * d6_) - (d5_ * d4_));
+    if ((va <= 0.0)) {
+        local_11 = ((d4_ - d3_) >= 0.0);
+    } else {
+        local_11 = false;
+    }
+    bool _e90 = local_11;
+    if (_e90) {
+        local_12 = ((d5_ - d6_) >= 0.0);
+    } else {
+        local_12 = false;
+    }
+    bool _e97 = local_12;
+    if (_e97) {
+        return (b + (((d4_ - d3_) / ((d4_ - d3_) + (d5_ - d6_))) * (c - b)));
+    }
+    float denom = (1.0 / max(((va + vb) + vc), 1e-12));
+    return ((a + ((vb * denom) * ab)) + ((vc * denom) * ac));
+}
+
+float2 seg_seg_st(float3 p1_, float3 q1_, float3 p2_, float3 q2_)
+{
+    float s = 0.0;
+    float t = 0.0;
+    bool local_13 = (bool)0;
+
+    float3 d1_1 = (q1_ - p1_);
+    float3 d2_1 = (q2_ - p2_);
+    float3 r = (p1_ - p2_);
+    float a_1 = dot(d1_1, d1_1);
+    float e = dot(d2_1, d2_1);
+    float f = dot(d2_1, r);
+    if ((a_1 <= 1e-12)) {
+        local_13 = (e <= 1e-12);
+    } else {
+        local_13 = false;
+    }
+    bool _e21 = local_13;
+    if (_e21) {
+        return float2(0.0, 0.0);
+    }
+    if ((a_1 <= 1e-12)) {
+        t = clamp((f / e), 0.0, 1.0);
+    } else {
+        float c_1 = dot(d1_1, r);
+        if ((e <= 1e-12)) {
+            s = clamp((-(c_1) / a_1), 0.0, 1.0);
+        } else {
+            float b_1 = dot(d1_1, d2_1);
+            float denom_1 = ((a_1 * e) - (b_1 * b_1));
+            if ((denom_1 > 1e-12)) {
+                s = clamp((((b_1 * f) - (c_1 * e)) / denom_1), 0.0, 1.0);
+            }
+            float _e52 = s;
+            t = (((b_1 * _e52) + f) / e);
+            float _e56 = t;
+            if ((_e56 < 0.0)) {
+                t = 0.0;
+                s = clamp((-(c_1) / a_1), 0.0, 1.0);
+            } else {
+                float _e65 = t;
+                if ((_e65 > 1.0)) {
+                    t = 1.0;
+                    s = clamp(((b_1 - c_1) / a_1), 0.0, 1.0);
+                }
+            }
+        }
+    }
+    float _e74 = s;
+    float _e75 = t;
+    return float2(_e74, _e75);
+}
+
+float3 project_sdf(float3 p_in)
+{
+    float3 prop_2 = (float3)0;
+    bool local_14 = (bool)0;
+    bool local_15 = (bool)0;
+    float3 push_l = (0.0).xxx;
+    bool local_16 = (bool)0;
+    uint ci = 0u;
+
+    prop_2 = p_in;
+    float _e4 = prop_2.y;
+    float _e7 = dat.floor_y;
+    prop_2.y = max(_e4, _e7);
+    float _e11 = dat.sphere_r;
+    if ((_e11 > 0.0)) {
+        float3 _e14 = prop_2;
+        float4 _e17 = dat.sphere_pos;
+        float3 rel = (_e14 - _e17.xyz);
+        float d_1 = max(length(rel), 1e-6);
+        float _e25 = dat.sphere_r;
+        if ((d_1 < _e25)) {
+            float4 _e29 = dat.sphere_pos;
+            float _e33 = dat.sphere_r;
+            prop_2 = (_e29.xyz + (rel * (_e33 / d_1)));
+        }
+    }
+    float _e40 = dat.box_pos.w;
+    if ((_e40 > 0.5)) {
+        float3 _e43 = prop_2;
+        float4 _e46 = dat.box_pos;
+        float3 rel_1 = (_e43 - _e46.xyz);
+        float4 _e51 = dat.box_rot0_;
+        float4 _e56 = dat.box_rot1_;
+        float4 _e61 = dat.box_rot2_;
+        float3 lp = float3(dot(rel_1, _e51.xyz), dot(rel_1, _e56.xyz), dot(rel_1, _e61.xyz));
+        float4 _e68 = dat.box_half;
+        float3 q = (abs(lp) - _e68.xyz);
+        if ((q.x < 0.0)) {
+            local_14 = (q.y < 0.0);
+        } else {
+            local_14 = false;
+        }
+        bool _e80 = local_14;
+        if (_e80) {
+            local_15 = (q.z < 0.0);
+        } else {
+            local_15 = false;
+        }
+        bool _e87 = local_15;
+        if (_e87) {
+            float3 sgn = float3(((lp.x >= 0.0) ? 1.0 : -1.0), ((lp.y >= 0.0) ? 1.0 : -1.0), ((lp.z >= 0.0) ? 1.0 : -1.0));
+            if ((q.x >= q.y)) {
+                local_16 = (q.x >= q.z);
+            } else {
+                local_16 = false;
+            }
+            bool _e119 = local_16;
+            if (_e119) {
+                push_l.x = (-(q.x) * sgn.x);
+            } else {
+                if ((q.y >= q.z)) {
+                    push_l.y = (-(q.y) * sgn.y);
+                } else {
+                    push_l.z = (-(q.z) * sgn.z);
+                }
+            }
+            float3 _e138 = prop_2;
+            float _e140 = push_l.x;
+            float4 _e143 = dat.box_rot0_;
+            float _e147 = push_l.y;
+            float4 _e150 = dat.box_rot1_;
+            float _e155 = push_l.z;
+            float4 _e158 = dat.box_rot2_;
+            prop_2 = (_e138 + (((_e140 * _e143.xyz) + (_e147 * _e150.xyz)) + (_e155 * _e158.xyz)));
+        }
+    }
+    uint _e165 = dat.num_capsules;
+    uint ncap = min(_e165, 32u);
+    uint2 loop_bound = uint2(4294967295u, 4294967295u);
+    bool loop_init = true;
+    while(true) {
+        if (all(loop_bound == uint2(0u, 0u))) { break; }
+        loop_bound -= uint2(loop_bound.y == 0u, 1u);
+        if (!loop_init) {
+            uint _e214 = ci;
+            ci = (_e214 + 1u);
+        }
+        loop_init = false;
+        uint _e170 = ci;
+        if ((_e170 < ncap)) {
+        } else {
+            break;
+        }
+        {
+            uint _e174 = ci;
+            Capsule cap = cap_set.caps[_e174];
+            float r_1 = cap.p0_r.w;
+            if ((r_1 > 0.0)) {
+                float3 ab_1 = (cap.p1_pad.xyz - cap.p0_r.xyz);
+                float ab2_ = dot(ab_1, ab_1);
+                float3 _e187 = prop_2;
+                float t_1 = ((ab2_ > 1e-10) ? clamp((dot((_e187 - cap.p0_r.xyz), ab_1) / ab2_), 0.0, 1.0) : 0.0);
+                float3 q_1 = (cap.p0_r.xyz + (t_1 * ab_1));
+                float3 _e204 = prop_2;
+                float3 rel_2 = (_e204 - q_1);
+                float d_2 = max(length(rel_2), 1e-6);
+                if ((d_2 < r_1)) {
+                    prop_2 = (q_1 + (rel_2 * (r_1 / d_2)));
+                }
+            }
+        }
+    }
+    float3 _e216 = prop_2;
+    return _e216;
+}
+
+[numthreads(64, 1, 1)]
+void dat_init(uint3 gid : SV_DispatchThreadID)
+{
+    uint i = gid.x;
+    uint _e4 = dat.num_verts;
+    if ((i < _e4)) {
+        { uint dummy = 0; frac_u32_.InterlockedExchange(i*4, asuint(1.0), dummy); }
+        return;
+    } else {
+        return;
+    }
+}
+
+[numthreads(64, 1, 1)]
+void dat_vt_truncate(uint3 gid_1 : SV_DispatchThreadID)
+{
+    float3 neg_support = (float3)0;
+    float ratio = 0.5;
+    bool local = (bool)0;
+
+    uint pair_idx = gid_1.x;
+    uint _e4 = asuint(pair_counts.Load(0));
+    if ((pair_idx >= _e4)) {
+        return;
+    }
+    uint2 pair = asuint(vt_pairs.Load2(pair_idx*8));
+    uint v_1 = pair.x;
+    uint4 f_1 = asuint(faces.Load4(pair.y*16));
+    float4 _e16 = asfloat(candidate.Load4(v_1*16));
+    float3 pv = _e16.xyz;
+    float4 _e21 = asfloat(candidate.Load4(f_1.x*16));
+    float3 p0_ = _e21.xyz;
+    float4 _e26 = asfloat(candidate.Load4(f_1.y*16));
+    float3 p1_1 = _e26.xyz;
+    float4 _e31 = asfloat(candidate.Load4(f_1.z*16));
+    float3 p2_1 = _e31.xyz;
+    float4 _e35 = asfloat(update_in.Load4(v_1*16));
+    float3 dv_1 = _e35.xyz;
+    float4 _e40 = asfloat(update_in.Load4(f_1.x*16));
+    float3 d0_ = _e40.xyz;
+    float4 _e45 = asfloat(update_in.Load4(f_1.y*16));
+    float3 d1_2 = _e45.xyz;
+    float4 _e50 = asfloat(update_in.Load4(f_1.z*16));
+    float3 d2_2 = _e50.xyz;
+    const float3 _e52 = tri_closest_pt(p0_, p1_1, p2_1, pv);
+    float3 axis = (pv - _e52);
+    float len = length(axis);
+    if ((len <= 1e-8)) {
+        return;
+    }
+    float3 n_2 = (axis / (len).xxx);
+    float neg_max = max(0.0, max(dot(n_2, (p1_1 - p0_)), dot(n_2, (p2_1 - p0_))));
+    float pos_min = dot(n_2, (pv - p0_));
+    float gap = (pos_min - neg_max);
+    if ((gap <= 0.0)) {
+        return;
+    }
+    neg_support = p0_;
+    if ((dot(n_2, (p1_1 - p0_)) >= (neg_max - 1e-7))) {
+        neg_support = p1_1;
+    }
+    if ((dot(n_2, (p2_1 - p0_)) >= (neg_max - 1e-7))) {
+        neg_support = p2_1;
+    }
+    float v_app = max(-(dot(n_2, dv_1)), 0.0);
+    float t_app = max(0.0, max(dot(n_2, d0_), max(dot(n_2, d1_2), dot(n_2, d2_2))));
+    float total = (v_app + t_app);
+    if ((gap >= 2e-6)) {
+        local = (total > 0.0);
+    } else {
+        local = false;
+    }
+    bool _e103 = local;
+    if (_e103) {
+        ratio = (t_app / total);
+        float lo = max(0.05, (SEP_EPS / gap));
+        float _e109 = ratio;
+        ratio = clamp(_e109, lo, (1.0 - lo));
+    }
+    float3 _e113 = neg_support;
+    float _e114 = ratio;
+    float3 plane_1 = (_e113 + ((_e114 * gap) * n_2));
+    clip_vertex(v_1, pv, dv_1, n_2, plane_1);
+    clip_vertex(f_1.x, p0_, d0_, -(n_2), plane_1);
+    clip_vertex(f_1.y, p1_1, d1_2, -(n_2), plane_1);
+    clip_vertex(f_1.z, p2_1, d2_2, -(n_2), plane_1);
+    return;
+}
+
+[numthreads(64, 1, 1)]
+void dat_ee_truncate(uint3 gid_2 : SV_DispatchThreadID)
+{
+    float ratio_1 = 0.5;
+    bool local_1 = (bool)0;
+
+    uint pair_idx_1 = gid_2.x;
+    uint _e4 = asuint(pair_counts.Load(4));
+    if ((pair_idx_1 >= _e4)) {
+        return;
+    }
+    uint2 pair_1 = asuint(ee_pairs.Load2(pair_idx_1*8));
+    uint2 ea = asuint(edges.Load2(pair_1.x*8));
+    uint2 eb = asuint(edges.Load2(pair_1.y*8));
+    float4 _e20 = asfloat(candidate.Load4(ea.x*16));
+    float3 p1_2 = _e20.xyz;
+    float4 _e25 = asfloat(candidate.Load4(ea.y*16));
+    float3 q1_1 = _e25.xyz;
+    float4 _e30 = asfloat(candidate.Load4(eb.x*16));
+    float3 p2_2 = _e30.xyz;
+    float4 _e35 = asfloat(candidate.Load4(eb.y*16));
+    float3 q2_1 = _e35.xyz;
+    float4 _e40 = asfloat(update_in.Load4(ea.x*16));
+    float3 dp1_ = _e40.xyz;
+    float4 _e45 = asfloat(update_in.Load4(ea.y*16));
+    float3 dq1_ = _e45.xyz;
+    float4 _e50 = asfloat(update_in.Load4(eb.x*16));
+    float3 dp2_ = _e50.xyz;
+    float4 _e55 = asfloat(update_in.Load4(eb.y*16));
+    float3 dq2_ = _e55.xyz;
+    const float2 _e57 = seg_seg_st(p1_2, q1_1, p2_2, q2_1);
+    float3 c1_ = lerp(p1_2, q1_1, _e57.x);
+    float3 c2_ = lerp(p2_2, q2_1, _e57.y);
+    float3 axis_1 = (c1_ - c2_);
+    float len_1 = length(axis_1);
+    if ((len_1 <= 1e-8)) {
+        return;
+    }
+    float3 n_3 = (axis_1 / (len_1).xxx);
+    float pos_min_1 = min(dot(n_3, (p1_2 - p2_2)), dot(n_3, (q1_1 - p2_2)));
+    float neg_max_1 = max(0.0, dot(n_3, (q2_1 - p2_2)));
+    float gap_1 = (pos_min_1 - neg_max_1);
+    if ((gap_1 <= 0.0)) {
+        return;
+    }
+    float3 neg_support_1 = ((dot(n_3, (q2_1 - p2_2)) >= (neg_max_1 - 1e-7)) ? q2_1 : p2_2);
+    float a_app = max(0.0, max(-(dot(n_3, dp1_)), -(dot(n_3, dq1_))));
+    float b_app = max(0.0, max(dot(n_3, dp2_), dot(n_3, dq2_)));
+    float total_1 = (a_app + b_app);
+    if ((gap_1 >= 2e-6)) {
+        local_1 = (total_1 > 0.0);
+    } else {
+        local_1 = false;
+    }
+    bool _e108 = local_1;
+    if (_e108) {
+        ratio_1 = (b_app / total_1);
+        float lo_1 = max(0.05, (SEP_EPS / gap_1));
+        float _e114 = ratio_1;
+        ratio_1 = clamp(_e114, lo_1, (1.0 - lo_1));
+    }
+    float _e118 = ratio_1;
+    float3 plane_2 = (neg_support_1 + ((_e118 * gap_1) * n_3));
+    clip_vertex(ea.x, p1_2, dp1_, n_3, plane_2);
+    clip_vertex(ea.y, q1_1, dq1_, n_3, plane_2);
+    clip_vertex(eb.x, p2_2, dp2_, -(n_3), plane_2);
+    clip_vertex(eb.y, q2_1, dq2_, -(n_3), plane_2);
+    return;
+}
+
+[numthreads(64, 1, 1)]
+void dat_apply_pred(uint3 gid_3 : SV_DispatchThreadID)
+{
+    float3 prop = (float3)0;
+    float3 disp = (float3)0;
+    bool local_2 = (bool)0;
+
+    uint i_1 = gid_3.x;
+    uint _e4 = dat.num_verts;
+    if ((i_1 >= _e4)) {
+        return;
+    }
+    float4 _e8 = asfloat(pos_curr.Load4(i_1*16));
+    float3 cur = _e8.xyz;
+    float _e13 = asfloat(vel_curr.Load(12+i_1*16));
+    bool pinned = (_e13 > 0.5);
+    prop = cur;
+    if (pinned) {
+        float4 _e19 = asfloat(update_in.Load4(i_1*16));
+        prop = (cur + _e19.xyz);
+    } else {
+        uint _e24; frac_u32_.InterlockedOr(i_1*4, 0, _e24);
+        float t_2 = asfloat(_e24);
+        float4 _e28 = asfloat(update_in.Load4(i_1*16));
+        disp = (_e28.xyz * t_2);
+        float3 _e32 = disp;
+        float dlen = length(_e32);
+        float _e36 = dat.safe_radius;
+        if ((dlen > _e36)) {
+            float _e42 = dat.safe_radius;
+            local_2 = (_e42 > 0.0);
+        } else {
+            local_2 = false;
+        }
+        bool _e46 = local_2;
+        if (_e46) {
+            float3 _e47 = disp;
+            float _e50 = dat.safe_radius;
+            disp = (_e47 * (_e50 / dlen));
+        }
+        float3 _e53 = disp;
+        const float3 _e55 = project_sdf((cur + _e53));
+        prop = _e55;
+    }
+    float3 _e58 = prop;
+    float _e62 = asfloat(vel_curr.Load(12+i_1*16));
+    candidate.Store4(i_1*16, asuint(float4(_e58, _e62)));
+    return;
+}
+
+[numthreads(64, 1, 1)]
+void dat_apply_and_accept(uint3 gid_4 : SV_DispatchThreadID)
+{
+    float3 prop_1 = (float3)0;
+    float3 disp_1 = (float3)0;
+    bool local_3 = (bool)0;
+
+    uint i_2 = gid_4.x;
+    uint _e4 = dat.num_verts;
+    if ((i_2 >= _e4)) {
+        return;
+    }
+    float4 _e8 = asfloat(candidate.Load4(i_2*16));
+    float3 cur_1 = _e8.xyz;
+    float _e13 = asfloat(vel_curr.Load(12+i_2*16));
+    bool pinned_1 = (_e13 > 0.5);
+    prop_1 = cur_1;
+    if (!(pinned_1)) {
+        uint _e20; frac_u32_.InterlockedOr(i_2*4, 0, _e20);
+        float t_3 = asfloat(_e20);
+        float4 _e24 = asfloat(update_in.Load4(i_2*16));
+        disp_1 = (_e24.xyz * t_3);
+        float4 _e30 = asfloat(pos_curr.Load4(i_2*16));
+        float3 offset = (cur_1 - _e30.xyz);
+        float3 _e33 = disp_1;
+        float3 next_off = (offset + _e33);
+        float next_len = length(next_off);
+        float _e38 = dat.safe_radius;
+        if ((next_len > _e38)) {
+            float _e44 = dat.safe_radius;
+            local_3 = (_e44 > 0.0);
+        } else {
+            local_3 = false;
+        }
+        bool _e48 = local_3;
+        if (_e48) {
+            float _e51 = dat.safe_radius;
+            disp_1 = ((next_off * (_e51 / next_len)) - offset);
+        }
+        float3 _e55 = disp_1;
+        const float3 _e57 = project_sdf((cur_1 + _e55));
+        prop_1 = _e57;
+    }
+    float3 _e60 = prop_1;
+    float _e64 = asfloat(vel_curr.Load(12+i_2*16));
+    candidate.Store4(i_2*16, asuint(float4(_e60, _e64)));
+    float4 _e70 = asfloat(raw_grad.Load4(i_2*16));
+    last_grad.Store4(i_2*16, asuint(_e70));
+    float3 _e73 = prop_1;
+    last_update.Store4(i_2*16, asuint(float4((_e73 - cur_1), 0.0)));
+    return;
+}
+
+[numthreads(1, 1, 1)]
+void dat_commit_scale()
+{
+    float4 _e4 = asfloat(log_scale.Load4(16));
+    log_scale.Store4(0, asuint(_e4));
+    return;
+}
+
+[numthreads(64, 1, 1)]
+void finish_step(uint3 gid_5 : SV_DispatchThreadID)
+{
+    uint i_3 = gid_5.x;
+    uint _e4 = dat.num_verts;
+    if ((i_3 >= _e4)) {
+        return;
+    }
+    float4 prev = asfloat(pos_curr.Load4(i_3*16));
+    float4 next = asfloat(candidate.Load4(i_3*16));
+    float _e17 = dat.dt;
+    float3 v_new = ((next.xyz - prev.xyz) / (_e17).xxx);
+    pos_curr.Store4(i_3*16, asuint(float4(next.xyz, prev.w)));
+    float _e30 = asfloat(vel_curr.Load(12+i_3*16));
+    vel_curr.Store4(i_3*16, asuint(float4(v_new, _e30)));
+    return;
+}

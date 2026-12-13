@@ -1,0 +1,4 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup><TargetFramework>net8.0</TargetFramework><OutputType>Exe</OutputType><LangVersion>9.0</LangVersion></PropertyGroup>
+  <ItemGroup><ProjectReference Include="../NeuralCloth.Core/NeuralCloth.Core.csproj" /></ItemGroup>
+</Project>

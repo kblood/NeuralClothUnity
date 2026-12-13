@@ -1,0 +1,6 @@
+{
+  "name": "neural-cloth-build-tools",
+  "private": true,
+  "type": "module",
+  "devDependencies": { "naga-wasm": "31.1.0" }
+}

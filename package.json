@@ -1,0 +1,11 @@
+{
+  "name": "com.kblood.neuralcloth",
+  "version": "0.1.0-preview.1",
+  "displayName": "Neural Cloth",
+  "description": "Unofficial Unity implementation of the TinyNeDO v3 neural cloth optimizer. Experimental; GPU validation pending.",
+  "unity": "6000.3",
+  "author": "kblood",
+  "license": "Apache-2.0",
+  "keywords": ["cloth", "compute", "physics", "neural"],
+  "samples": [{"displayName":"Cloth and animated capsules", "description":"Original procedural CC0 cloth demonstration.", "path":"Samples~/ClothAndCapsules"}]
+}

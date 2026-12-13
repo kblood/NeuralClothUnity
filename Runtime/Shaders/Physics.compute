@@ -1,0 +1,1831 @@
+// SPDX-License-Identifier: Apache-2.0
+// Generated from pinned TinyNeDO; see NOTICE and tools/compile-shaders.mjs.
+#pragma use_dxc
+#pragma kernel bp_query_ee
+#pragma kernel prepare_step
+#pragma kernel cloth_ee_contact_grad
+#pragma kernel bp_rebuild_vt
+#pragma kernel cloth_vt_contact_grad
+#pragma kernel bp_extent_edges
+#pragma kernel bp_count_edges
+#pragma kernel grad_resolve
+#pragma kernel bp_count_faces
+#pragma kernel bp_extent_faces
+#pragma kernel vertex_grad_sdf
+#pragma kernel bp_clear_vt
+#pragma kernel bp_query_vt
+#pragma kernel cloth_elastic_grad
+#pragma kernel bp_clear_ee
+#pragma kernel bp_scatter_edges
+#pragma kernel bp_rebuild_ee
+#pragma kernel bp_scatter_faces
+struct SimParams {
+    uint num_verts;
+    uint num_faces;
+    uint num_hinges;
+    uint num_edges;
+    float dt;
+    float gravity;
+    float damping;
+    float mu;
+    float bulk;
+    float stretch_slope;
+    float contact_r;
+    float contact_k;
+    float friction;
+    float friction_eps;
+    float query_radius;
+    float curv_thresh;
+    float4 pull_target;
+    uint pull_vertex;
+    uint max_vt_pairs;
+    float rest_excl_r2_;
+    uint hash_table_mask;
+    float4 sphere_pos;
+    float4 sphere_vel;
+    float4 box_pos;
+    float4 box_half;
+    float4 box_rot0_;
+    float4 box_rot1_;
+    float4 box_rot2_;
+    uint4 ee_params;
+    float4 wind_vec;
+    float4 aniso_params;
+};
+
+struct Capsule {
+    float4 p0_r;
+    float4 p1_pad;
+    float4 vel;
+};
+
+struct CapsuleSet {
+    uint count;
+    uint _p0_;
+    uint _p1_;
+    uint _p2_;
+    Capsule caps[32];
+};
+
+static const float GRAD_FIX_LIMIT = 16777216.0;
+static const uint BP_H = 0u;
+static const uint BP_KEPT = 1u;
+static const uint BP_HLIM = 2u;
+static const uint BP_RAN = 3u;
+static const uint BP_NONE = 4294967295u;
+static const uint PAIR_BATCH = 8u;
+
+cbuffer sim : register(b0) { SimParams sim; }
+ByteAddressBuffer faces : register(t1);
+ByteAddressBuffer face_dm_area : register(t2);
+ByteAddressBuffer face_area : register(t3);
+ByteAddressBuffer hinges : register(t4);
+ByteAddressBuffer hinge_weight : register(t5);
+ByteAddressBuffer edges : register(t6);
+ByteAddressBuffer rest_pos : register(t7);
+RWByteAddressBuffer pos_curr : register(u0, space1);
+RWByteAddressBuffer vel_curr : register(u1, space1);
+RWByteAddressBuffer inertial : register(u2, space1);
+RWByteAddressBuffer candidate : register(u3, space1);
+RWByteAddressBuffer grad_u32_ : register(u4, space1);
+RWByteAddressBuffer pred_disp : register(u5, space1);
+RWByteAddressBuffer grad_acc : register(u6, space1);
+RWByteAddressBuffer bp_table : register(u0, space2);
+RWByteAddressBuffer bp_cells : register(u1, space2);
+RWByteAddressBuffer vt_pairs : register(u2, space2);
+RWByteAddressBuffer pair_counts : register(u3, space2);
+RWByteAddressBuffer ee_pairs : register(u4, space2);
+RWByteAddressBuffer bp_elems : register(u5, space2);
+RWByteAddressBuffer bp_rank : register(u6, space2);
+RWByteAddressBuffer bp_q : register(u7, space2);
+cbuffer cap_set : register(b0, space3) { CapsuleSet cap_set; }
+ByteAddressBuffer pin_targets : register(t1, space3);
+groupshared uint wg_h;
+
+uint naga_f2u32(float value) {
+    return uint(clamp(value, 0.0, 4294967000.0));
+}
+
+void grad_fix_add(uint word, float c_1)
+{
+    uint lo = (uint)0;
+    uint hi = (uint)0;
+
+    if ((c_1 == 0.0)) {
+        return;
+    }
+    float m = abs(c_1);
+    if (!((m < GRAD_FIX_LIMIT))) {
+        uint _e15; grad_acc.InterlockedOr(((word & 4294967288u) + 3u)*4, 1u, _e15);
+        return;
+    }
+    float hm = floor(m);
+    lo = naga_f2u32(round(((m - hm) * 4294967300.0)));
+    hi = naga_f2u32(hm);
+    if ((c_1 < 0.0)) {
+        uint _e27 = hi;
+        uint _e31 = lo;
+        hi = (~(_e27) + ((_e31 == 0u) ? 1u : 0u));
+        uint _e37 = lo;
+        lo = (0u - _e37);
+    }
+    uint _e41 = lo;
+    uint _e42; grad_acc.InterlockedAdd(word*4, _e41, _e42);
+    uint _e43 = hi;
+    uint _e46 = lo;
+    uint dh = (_e43 + ((_e42 > ~(_e46)) ? 1u : 0u));
+    if ((dh != 0u)) {
+        uint _e57; grad_acc.InterlockedAdd((word + 4u)*4, dh, _e57);
+        return;
+    } else {
+        return;
+    }
+}
+
+void add_grad_vec3_(uint v_idx, float3 g_1)
+{
+    uint base = (v_idx * 8u);
+    grad_fix_add((base + 0u), g_1.x);
+    grad_fix_add((base + 1u), g_1.y);
+    grad_fix_add((base + 2u), g_1.z);
+    return;
+}
+
+float grad_fix_to_f32_(uint hi_1, uint lo_1)
+{
+    uint h = (uint)0;
+    uint l = (uint)0;
+
+    bool neg = ((hi_1 & 2147483648u) != 0u);
+    h = hi_1;
+    l = lo_1;
+    if (neg) {
+        h = (~(hi_1) + ((lo_1 == 0u) ? 1u : 0u));
+        l = (0u - lo_1);
+    }
+    uint _e17 = h;
+    uint _e19 = l;
+    float r_1 = (float(_e17) + (float(_e19) * 2.3283064e-10));
+    return (neg ? -(r_1) : r_1);
+}
+
+float3 eval_contact_and_friction(float gap, float3 normal, float3 rel_disp, float radius, float stiffness, float mu_f, float eps)
+{
+    float3 g_2 = (float3)0;
+    bool local_9 = (bool)0;
+
+    float pen = max((radius - gap), 0.0);
+    if ((pen <= 0.0)) {
+        return (0.0).xxx;
+    }
+    float load = (((3.0 * stiffness) * pen) * pen);
+    g_2 = (-(load) * normal);
+    float3 u_t = (rel_disp - (dot(rel_disp, normal) * normal));
+    float s_2 = length(u_t);
+    if ((s_2 > 1e-8)) {
+        local_9 = (mu_f > 0.0);
+    } else {
+        local_9 = false;
+    }
+    bool _e32 = local_9;
+    if (_e32) {
+        float dpsi = ((s_2 < eps) ? (((2.0 * s_2) / eps) - ((s_2 * s_2) / (eps * eps))) : 1.0);
+        float3 _e43 = g_2;
+        g_2 = (_e43 + ((((mu_f * load) * dpsi) / s_2) * u_t));
+    }
+    float3 _e49 = g_2;
+    return _e49;
+}
+
+float4 eval_capsule_sdf(float3 p, float3 a, float3 b, float r)
+{
+    float3 ab = (b - a);
+    float ab2_ = dot(ab, ab);
+    float t_1 = ((ab2_ > 1e-10) ? clamp((dot((p - a), ab) / ab2_), 0.0, 1.0) : 0.0);
+    float3 q = (a + (t_1 * ab));
+    float3 rel = (p - q);
+    float d = max(length(rel), 1e-6);
+    return float4((rel / (d).xxx), (d - r));
+}
+
+float4 eval_box_sdf(float3 p_1)
+{
+    float dist = (float)0;
+    float3 ln = (float3)0;
+    bool local_10 = (bool)0;
+
+    float4 _e3 = sim.box_pos;
+    float3 rel_1 = (p_1 - _e3.xyz);
+    float4 _e8 = sim.box_rot0_;
+    float lx = dot(rel_1, _e8.xyz);
+    float4 _e13 = sim.box_rot1_;
+    float ly = dot(rel_1, _e13.xyz);
+    float4 _e18 = sim.box_rot2_;
+    float lz = dot(rel_1, _e18.xyz);
+    float3 lp = float3(lx, ly, lz);
+    float4 _e25 = sim.box_half;
+    float3 q_1 = (abs(lp) - _e25.xyz);
+    float3 sgn = float3(((lp.x >= 0.0) ? 1.0 : -1.0), ((lp.y >= 0.0) ? 1.0 : -1.0), ((lp.z >= 0.0) ? 1.0 : -1.0));
+    float3 out_v = max(q_1, (0.0).xxx);
+    float out_d = length(out_v);
+    if ((out_d > 1e-7)) {
+        dist = out_d;
+        ln = (sgn * (out_v / (out_d).xxx));
+    } else {
+        if ((q_1.x >= q_1.y)) {
+            local_10 = (q_1.x >= q_1.z);
+        } else {
+            local_10 = false;
+        }
+        bool _e67 = local_10;
+        if (_e67) {
+            dist = q_1.x;
+            ln = float3(sgn.x, 0.0, 0.0);
+        } else {
+            if ((q_1.y >= q_1.z)) {
+                dist = q_1.y;
+                ln = float3(0.0, sgn.y, 0.0);
+            } else {
+                dist = q_1.z;
+                ln = float3(0.0, 0.0, sgn.z);
+            }
+        }
+    }
+    float _e87 = ln.x;
+    float4 _e90 = sim.box_rot0_;
+    float _e94 = ln.y;
+    float4 _e97 = sim.box_rot1_;
+    float _e102 = ln.z;
+    float4 _e105 = sim.box_rot2_;
+    float3 wn = normalize((((_e87 * _e90.xyz) + (_e94 * _e97.xyz)) + (_e102 * _e105.xyz)));
+    float _e110 = dist;
+    return float4(wn, _e110);
+}
+
+float3 normal_deriv(float3 n, float len, float3 g_3)
+{
+    return ((g_3 - (n * dot(n, g_3))) / (len).xxx);
+}
+
+uint bp_state(uint k)
+{
+    uint _e4 = sim.hash_table_mask;
+    return ((2u * (_e4 + 1u)) + k);
+}
+
+float bp_cell_size()
+{
+    const uint _e2 = bp_state(BP_H);
+    uint _e4; bp_table.InterlockedOr(_e2*4, 0, _e4);
+    const uint _e7 = bp_state(BP_HLIM);
+    uint _e9; bp_table.InterlockedOr(_e7*4, 0, _e9);
+    uint h_1 = min(_e4, _e9);
+    float _e13 = sim.query_radius;
+    return max(((_e13 + asfloat(h_1)) * 1.01), 0.0001);
+}
+
+int3 naga_f2i32(float3 value) {
+    return int3(clamp(value, -2147483600.0, 2147483500.0));
+}
+
+int3 bp_cell(float3 x, float s)
+{
+    return naga_f2i32(floor((x / (s).xxx)));
+}
+
+uint cell_bucket(int3 c_2)
+{
+    uint h_2 = (((asuint(c_2.x) * 73856093u) ^ (asuint(c_2.y) * 19349663u)) ^ (asuint(c_2.z) * 83492791u));
+    uint _e17 = sim.hash_table_mask;
+    return (h_2 & _e17);
+}
+
+int3 bp_window(int3 c0_, int3 c1_)
+{
+    return clamp(asint(asuint(c1_) - asuint(c0_)), (int(0)).xxx, (int(4)).xxx);
+}
+
+uint cell_key(int3 c_3)
+{
+    uint3 u = (asuint(c_3) & (1023u).xxx);
+    return ((u.x | (u.y << 10u)) | (u.z << 20u));
+}
+
+void bp_clear_table(uint i)
+{
+    uint _e3 = sim.hash_table_mask;
+    uint t_2 = (_e3 + 1u);
+    if ((i < t_2)) {
+        { uint dummy = 0; bp_table.InterlockedExchange((t_2 + i)*4, 0u, dummy); }
+    }
+    if ((i == 0u)) {
+        const uint _e15 = bp_state(BP_H);
+        { uint dummy_1 = 0; bp_table.InterlockedExchange(_e15*4, 0u, dummy_1); }
+        const uint _e20 = bp_state(BP_RAN);
+        { uint dummy_2 = 0; bp_table.InterlockedExchange(_e20*4, 1u, dummy_2); }
+        return;
+    } else {
+        return;
+    }
+}
+
+void bp_store_box(uint e, float3 lo_2, float3 hi_2, uint id)
+{
+    bp_elems.Store4((2u * e)*16, asuint(uint4(asuint(lo_2), id)));
+    bp_elems.Store4(((2u * e) + 1u)*16, asuint(uint4(asuint(hi_2), 0u)));
+    return;
+}
+
+uint bp_half_extent(float3 lo_3, float3 hi_3)
+{
+    float3 h_3 = (0.5 * (hi_3 - lo_3));
+    return asuint(max(h_3.x, max(h_3.y, h_3.z)));
+}
+
+void bp_count(uint e_1)
+{
+    uint4 r0_ = asuint(bp_elems.Load4((2u * e_1)*16));
+    if ((r0_.w == BP_NONE)) {
+        bp_rank.Store2(e_1*8, asuint(uint2(4294967295u, 0u)));
+        return;
+    }
+    uint4 r1_ = asuint(bp_elems.Load4(((2u * e_1) + 1u)*16));
+    float3 centre = (0.5 * (asfloat(r0_.xyz) + asfloat(r1_.xyz)));
+    const float _e28 = bp_cell_size();
+    const int3 _e29 = bp_cell(centre, _e28);
+    const uint _e30 = cell_bucket(_e29);
+    uint _e33 = sim.hash_table_mask;
+    uint t_3 = (_e33 + 1u);
+    uint _e42; bp_table.InterlockedAdd((t_3 + _e30)*4, 1u, _e42);
+    bp_rank.Store2(e_1*8, asuint(uint2(_e42, _e30)));
+    const uint _e51 = cell_key(_e29);
+    bp_elems.Store(12+((2u * e_1) + 1u)*16, asuint(_e51));
+    return;
+}
+
+void bp_scatter(uint e_2)
+{
+    uint2 rb = asuint(bp_rank.Load2(e_2*8));
+    if ((rb.x == BP_NONE)) {
+        return;
+    }
+    uint _e10; bp_table.InterlockedOr(rb.y*4, 0, _e10);
+    uint slot = (_e10 + rb.x);
+    uint4 _e21 = asuint(bp_elems.Load4((2u * e_2)*16));
+    bp_cells.Store4((2u * slot)*16, asuint(_e21));
+    uint4 _e34 = asuint(bp_elems.Load4(((2u * e_2) + 1u)*16));
+    bp_cells.Store4(((2u * slot) + 1u)*16, asuint(_e34));
+    return;
+}
+
+void flush_vt(uint v_id, inout uint batch[8], uint nb)
+{
+    uint k_1 = 0u;
+
+    uint _e5; pair_counts.InterlockedAdd(0, nb, _e5);
+    uint2 loop_bound = uint2(4294967295u, 4294967295u);
+    bool loop_init = true;
+    while(true) {
+        if (all(loop_bound == uint2(0u, 0u))) { break; }
+        loop_bound -= uint2(loop_bound.y == 0u, 1u);
+        if (!loop_init) {
+            uint _e25 = k_1;
+            k_1 = (_e25 + 1u);
+        }
+        loop_init = false;
+        uint _e8 = k_1;
+        if ((_e8 < nb)) {
+        } else {
+            break;
+        }
+        {
+            uint _e10 = k_1;
+            uint _e14 = sim.max_vt_pairs;
+            if (((_e5 + _e10) < _e14)) {
+                uint _e17 = k_1;
+                uint _e20 = k_1;
+                uint _e22 = batch[min(uint(_e20), 7u)];
+                vt_pairs.Store2((_e5 + _e17)*8, asuint(uint2(v_id, _e22)));
+            }
+        }
+    }
+    return;
+}
+
+void flush_ee(uint e0_, inout uint batch_1[8], uint nb_1)
+{
+    uint k_2 = 0u;
+
+    uint _e5; pair_counts.InterlockedAdd(4, nb_1, _e5);
+    uint2 loop_bound_1 = uint2(4294967295u, 4294967295u);
+    bool loop_init_1 = true;
+    while(true) {
+        if (all(loop_bound_1 == uint2(0u, 0u))) { break; }
+        loop_bound_1 -= uint2(loop_bound_1.y == 0u, 1u);
+        if (!loop_init_1) {
+            uint _e26 = k_2;
+            k_2 = (_e26 + 1u);
+        }
+        loop_init_1 = false;
+        uint _e8 = k_2;
+        if ((_e8 < nb_1)) {
+        } else {
+            break;
+        }
+        {
+            uint _e10 = k_2;
+            uint _e15 = sim.ee_params.x;
+            if (((_e5 + _e10) < _e15)) {
+                uint _e18 = k_2;
+                uint _e21 = k_2;
+                uint _e23 = batch_1[min(uint(_e21), 7u)];
+                ee_pairs.Store2((_e5 + _e18)*8, asuint(uint2(e0_, _e23)));
+            }
+        }
+    }
+    return;
+}
+
+uint bp_visit_vt(uint v_id_1, bool rebuild, uint off)
+{
+    uint batch_2[8] = (uint[8])0;
+    uint nb_2 = 0u;
+    uint n_1 = 0u;
+    int dz = int(0);
+    int dy = (int)0;
+    int dx = (int)0;
+    uint i_1 = (uint)0;
+    bool local_11 = (bool)0;
+    bool local_12 = (bool)0;
+
+    float4 _e5 = asfloat(candidate.Load4(v_id_1*16));
+    float3 p_3 = _e5.xyz;
+    float4 rv = asfloat(rest_pos.Load4(v_id_1*16));
+    const float _e10 = bp_cell_size();
+    float _e13 = sim.query_radius;
+    float _e16 = sim.query_radius;
+    float r2_ = (_e13 * _e16);
+    uint _e20 = sim.hash_table_mask;
+    uint t_4 = (_e20 + 1u);
+    const int3 _e25 = bp_cell((p_3 - (_e10).xxx), _e10);
+    const int3 _e28 = bp_cell((p_3 + (_e10).xxx), _e10);
+    const int3 _e29 = bp_window(_e25, _e28);
+    uint2 loop_bound_2 = uint2(4294967295u, 4294967295u);
+    bool loop_init_2 = true;
+    while(true) {
+        if (all(loop_bound_2 == uint2(0u, 0u))) { break; }
+        loop_bound_2 -= uint2(loop_bound_2.y == 0u, 1u);
+        if (!loop_init_2) {
+            int _e183 = dz;
+            dz = asint(asuint(_e183) + asuint(int(1)));
+        }
+        loop_init_2 = false;
+        int _e37 = dz;
+        if ((_e37 <= _e29.z)) {
+        } else {
+            break;
+        }
+        {
+            dy = int(0);
+            uint2 loop_bound_3 = uint2(4294967295u, 4294967295u);
+            bool loop_init_3 = true;
+            while(true) {
+                if (all(loop_bound_3 == uint2(0u, 0u))) { break; }
+                loop_bound_3 -= uint2(loop_bound_3.y == 0u, 1u);
+                if (!loop_init_3) {
+                    int _e180 = dy;
+                    dy = asint(asuint(_e180) + asuint(int(1)));
+                }
+                loop_init_3 = false;
+                int _e42 = dy;
+                if ((_e42 <= _e29.y)) {
+                } else {
+                    break;
+                }
+                {
+                    dx = int(0);
+                    uint2 loop_bound_4 = uint2(4294967295u, 4294967295u);
+                    bool loop_init_4 = true;
+                    while(true) {
+                        if (all(loop_bound_4 == uint2(0u, 0u))) { break; }
+                        loop_bound_4 -= uint2(loop_bound_4.y == 0u, 1u);
+                        if (!loop_init_4) {
+                            int _e177 = dx;
+                            dx = asint(asuint(_e177) + asuint(int(1)));
+                        }
+                        loop_init_4 = false;
+                        int _e47 = dx;
+                        if ((_e47 <= _e29.x)) {
+                        } else {
+                            break;
+                        }
+                        {
+                            int _e50 = dx;
+                            int _e51 = dy;
+                            int _e52 = dz;
+                            int3 cell = asint(asuint(_e25) + asuint(int3(_e50, _e51, _e52)));
+                            const uint _e55 = cell_key(cell);
+                            const uint _e56 = cell_bucket(cell);
+                            uint beg; bp_table.InterlockedOr(_e56*4, 0, beg);
+                            uint _e63; bp_table.InterlockedOr((t_4 + _e56)*4, 0, _e63);
+                            uint end = (beg + _e63);
+                            i_1 = beg;
+                            uint2 loop_bound_5 = uint2(4294967295u, 4294967295u);
+                            bool loop_init_5 = true;
+                            while(true) {
+                                if (all(loop_bound_5 == uint2(0u, 0u))) { break; }
+                                loop_bound_5 -= uint2(loop_bound_5.y == 0u, 1u);
+                                if (!loop_init_5) {
+                                    uint _e174 = i_1;
+                                    i_1 = (_e174 + 1u);
+                                }
+                                loop_init_5 = false;
+                                uint _e66 = i_1;
+                                if ((_e66 < end)) {
+                                } else {
+                                    break;
+                                }
+                                {
+                                    uint _e70 = i_1;
+                                    uint4 r1_1 = asuint(bp_cells.Load4(((2u * _e70) + 1u)*16));
+                                    if ((r1_1.w != _e55)) {
+                                        continue;
+                                    }
+                                    uint _e80 = i_1;
+                                    uint4 r0_1 = asuint(bp_cells.Load4((2u * _e80)*16));
+                                    float3 gap_1 = max(max((asfloat(r0_1.xyz) - p_3), (p_3 - asfloat(r1_1.xyz))), (0.0).xxx);
+                                    if (!((dot(gap_1, gap_1) <= r2_))) {
+                                        continue;
+                                    }
+                                    uint f_id = r0_1.w;
+                                    uint4 f = asuint(faces.Load4(f_id*16));
+                                    if (!((v_id_1 == f.x))) {
+                                        local_11 = (v_id_1 == f.y);
+                                    } else {
+                                        local_11 = true;
+                                    }
+                                    bool _e109 = local_11;
+                                    if (!(_e109)) {
+                                        local_12 = (v_id_1 == f.z);
+                                    } else {
+                                        local_12 = true;
+                                    }
+                                    bool _e116 = local_12;
+                                    if (_e116) {
+                                        continue;
+                                    }
+                                    float4 ra = asfloat(rest_pos.Load4(f.x*16));
+                                    if ((abs((rv.w - ra.w)) < 0.5)) {
+                                        float4 _e131 = asfloat(rest_pos.Load4(f.y*16));
+                                        float4 _e137 = asfloat(rest_pos.Load4(f.z*16));
+                                        float3 rc = (((ra.xyz + _e131.xyz) + _e137.xyz) * 0.33333334);
+                                        float3 rd = (rv.xyz - rc);
+                                        float _e147 = sim.rest_excl_r2_;
+                                        if ((dot(rd, rd) < _e147)) {
+                                            continue;
+                                        }
+                                    }
+                                    if (rebuild) {
+                                        uint _e149 = n_1;
+                                        uint _e153 = sim.max_vt_pairs;
+                                        if (((off + _e149) < _e153)) {
+                                            uint _e156 = n_1;
+                                            vt_pairs.Store2((off + _e156)*8, asuint(uint2(v_id_1, f_id)));
+                                        }
+                                    } else {
+                                        uint _e160 = nb_2;
+                                        batch_2[min(uint(_e160), 7u)] = f_id;
+                                        uint _e163 = nb_2;
+                                        nb_2 = (_e163 + 1u);
+                                        uint _e165 = nb_2;
+                                        if ((_e165 == PAIR_BATCH)) {
+                                            uint _e168 = nb_2;
+                                            flush_vt(v_id_1, batch_2, _e168);
+                                            nb_2 = 0u;
+                                        }
+                                    }
+                                    uint _e171 = n_1;
+                                    n_1 = (_e171 + 1u);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    uint _e185 = nb_2;
+    if ((_e185 > 0u)) {
+        uint _e188 = nb_2;
+        flush_vt(v_id_1, batch_2, _e188);
+    }
+    uint _e189 = n_1;
+    return _e189;
+}
+
+uint bp_visit_ee(uint e0_1, bool rebuild_1, uint off_1)
+{
+    uint batch_3[8] = (uint[8])0;
+    uint nb_3 = 0u;
+    uint n_2 = 0u;
+    int dz_1 = int(0);
+    int dy_1 = (int)0;
+    int dx_1 = (int)0;
+    uint i_2 = (uint)0;
+    bool local_13 = (bool)0;
+    bool local_14 = (bool)0;
+    bool local_15 = (bool)0;
+
+    uint2 ea = asuint(edges.Load2(e0_1*8));
+    float4 _e9 = asfloat(candidate.Load4(ea.x*16));
+    float3 p0_1 = _e9.xyz;
+    float4 _e14 = asfloat(candidate.Load4(ea.y*16));
+    float3 q0_ = _e14.xyz;
+    float3 lo0_ = min(p0_1, q0_);
+    float3 hi0_ = max(p0_1, q0_);
+    float4 ra0_ = asfloat(rest_pos.Load4(ea.x*16));
+    float4 _e26 = asfloat(rest_pos.Load4(ea.y*16));
+    float3 rmid0_ = (0.5 * (ra0_.xyz + _e26.xyz));
+    const float _e31 = bp_cell_size();
+    float _e34 = sim.query_radius;
+    float _e37 = sim.query_radius;
+    float r2_1 = (_e34 * _e37);
+    uint max_ee = sim.ee_params.x;
+    uint _e45 = sim.hash_table_mask;
+    uint t_5 = (_e45 + 1u);
+    const int3 _e50 = bp_cell((lo0_ - (_e31).xxx), _e31);
+    const int3 _e53 = bp_cell((hi0_ + (_e31).xxx), _e31);
+    const int3 _e54 = bp_window(_e50, _e53);
+    uint2 loop_bound_6 = uint2(4294967295u, 4294967295u);
+    bool loop_init_6 = true;
+    while(true) {
+        if (all(loop_bound_6 == uint2(0u, 0u))) { break; }
+        loop_bound_6 -= uint2(loop_bound_6.y == 0u, 1u);
+        if (!loop_init_6) {
+            int _e210 = dz_1;
+            dz_1 = asint(asuint(_e210) + asuint(int(1)));
+        }
+        loop_init_6 = false;
+        int _e62 = dz_1;
+        if ((_e62 <= _e54.z)) {
+        } else {
+            break;
+        }
+        {
+            dy_1 = int(0);
+            uint2 loop_bound_7 = uint2(4294967295u, 4294967295u);
+            bool loop_init_7 = true;
+            while(true) {
+                if (all(loop_bound_7 == uint2(0u, 0u))) { break; }
+                loop_bound_7 -= uint2(loop_bound_7.y == 0u, 1u);
+                if (!loop_init_7) {
+                    int _e207 = dy_1;
+                    dy_1 = asint(asuint(_e207) + asuint(int(1)));
+                }
+                loop_init_7 = false;
+                int _e67 = dy_1;
+                if ((_e67 <= _e54.y)) {
+                } else {
+                    break;
+                }
+                {
+                    dx_1 = int(0);
+                    uint2 loop_bound_8 = uint2(4294967295u, 4294967295u);
+                    bool loop_init_8 = true;
+                    while(true) {
+                        if (all(loop_bound_8 == uint2(0u, 0u))) { break; }
+                        loop_bound_8 -= uint2(loop_bound_8.y == 0u, 1u);
+                        if (!loop_init_8) {
+                            int _e204 = dx_1;
+                            dx_1 = asint(asuint(_e204) + asuint(int(1)));
+                        }
+                        loop_init_8 = false;
+                        int _e72 = dx_1;
+                        if ((_e72 <= _e54.x)) {
+                        } else {
+                            break;
+                        }
+                        {
+                            int _e75 = dx_1;
+                            int _e76 = dy_1;
+                            int _e77 = dz_1;
+                            int3 cell_1 = asint(asuint(_e50) + asuint(int3(_e75, _e76, _e77)));
+                            const uint _e80 = cell_key(cell_1);
+                            const uint _e81 = cell_bucket(cell_1);
+                            uint beg_1; bp_table.InterlockedOr(_e81*4, 0, beg_1);
+                            uint _e88; bp_table.InterlockedOr((t_5 + _e81)*4, 0, _e88);
+                            uint end_1 = (beg_1 + _e88);
+                            i_2 = beg_1;
+                            uint2 loop_bound_9 = uint2(4294967295u, 4294967295u);
+                            bool loop_init_9 = true;
+                            while(true) {
+                                if (all(loop_bound_9 == uint2(0u, 0u))) { break; }
+                                loop_bound_9 -= uint2(loop_bound_9.y == 0u, 1u);
+                                if (!loop_init_9) {
+                                    uint _e201 = i_2;
+                                    i_2 = (_e201 + 1u);
+                                }
+                                loop_init_9 = false;
+                                uint _e91 = i_2;
+                                if ((_e91 < end_1)) {
+                                } else {
+                                    break;
+                                }
+                                {
+                                    uint _e95 = i_2;
+                                    uint4 r1_2 = asuint(bp_cells.Load4(((2u * _e95) + 1u)*16));
+                                    if ((r1_2.w != _e80)) {
+                                        continue;
+                                    }
+                                    uint _e105 = i_2;
+                                    uint4 r0_2 = asuint(bp_cells.Load4((2u * _e105)*16));
+                                    uint e1_ = r0_2.w;
+                                    if ((e0_1 >= e1_)) {
+                                        continue;
+                                    }
+                                    float3 gap_2 = max(max((lo0_ - asfloat(r1_2.xyz)), (asfloat(r0_2.xyz) - hi0_)), (0.0).xxx);
+                                    if (!((dot(gap_2, gap_2) <= r2_1))) {
+                                        continue;
+                                    }
+                                    uint2 eb = asuint(edges.Load2(e1_*8));
+                                    if (!((ea.x == eb.x))) {
+                                        local_13 = (ea.x == eb.y);
+                                    } else {
+                                        local_13 = true;
+                                    }
+                                    bool _e137 = local_13;
+                                    if (!(_e137)) {
+                                        local_14 = (ea.y == eb.x);
+                                    } else {
+                                        local_14 = true;
+                                    }
+                                    bool _e145 = local_14;
+                                    if (!(_e145)) {
+                                        local_15 = (ea.y == eb.y);
+                                    } else {
+                                        local_15 = true;
+                                    }
+                                    bool _e153 = local_15;
+                                    if (_e153) {
+                                        continue;
+                                    }
+                                    float4 rb0_ = asfloat(rest_pos.Load4(eb.x*16));
+                                    if ((abs((ra0_.w - rb0_.w)) < 0.5)) {
+                                        float4 _e168 = asfloat(rest_pos.Load4(eb.y*16));
+                                        float3 rmid1_ = (0.5 * (rb0_.xyz + _e168.xyz));
+                                        float3 rd_1 = (rmid0_ - rmid1_);
+                                        float _e177 = sim.rest_excl_r2_;
+                                        if ((dot(rd_1, rd_1) < _e177)) {
+                                            continue;
+                                        }
+                                    }
+                                    if (rebuild_1) {
+                                        uint _e179 = n_2;
+                                        if (((off_1 + _e179) < max_ee)) {
+                                            uint _e183 = n_2;
+                                            ee_pairs.Store2((off_1 + _e183)*8, asuint(uint2(e0_1, e1_)));
+                                        }
+                                    } else {
+                                        uint _e187 = nb_3;
+                                        batch_3[min(uint(_e187), 7u)] = e1_;
+                                        uint _e190 = nb_3;
+                                        nb_3 = (_e190 + 1u);
+                                        uint _e192 = nb_3;
+                                        if ((_e192 == PAIR_BATCH)) {
+                                            uint _e195 = nb_3;
+                                            flush_ee(e0_1, batch_3, _e195);
+                                            nb_3 = 0u;
+                                        }
+                                    }
+                                    uint _e198 = n_2;
+                                    n_2 = (_e198 + 1u);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    uint _e212 = nb_3;
+    if ((_e212 > 0u)) {
+        uint _e215 = nb_3;
+        flush_ee(e0_1, batch_3, _e215);
+    }
+    uint _e216 = n_2;
+    return _e216;
+}
+
+float3 tri_closest_bary(float3 a_1, float3 b_1, float3 c_4, float3 p_2)
+{
+    bool local_16 = (bool)0;
+    bool local_17 = (bool)0;
+    bool local_18 = (bool)0;
+    bool local_19 = (bool)0;
+    bool local_20 = (bool)0;
+    bool local_21 = (bool)0;
+    bool local_22 = (bool)0;
+    bool local_23 = (bool)0;
+    bool local_24 = (bool)0;
+
+    float3 ab_1 = (b_1 - a_1);
+    float3 ac = (c_4 - a_1);
+    float3 ap = (p_2 - a_1);
+    float d1_ = dot(ab_1, ap);
+    float d2_ = dot(ac, ap);
+    if ((d1_ <= 0.0)) {
+        local_16 = (d2_ <= 0.0);
+    } else {
+        local_16 = false;
+    }
+    bool _e16 = local_16;
+    if (_e16) {
+        return float3(1.0, 0.0, 0.0);
+    }
+    float3 bp = (p_2 - b_1);
+    float d3_ = dot(ab_1, bp);
+    float d4_ = dot(ac, bp);
+    if ((d3_ >= 0.0)) {
+        local_17 = (d4_ <= d3_);
+    } else {
+        local_17 = false;
+    }
+    bool _e30 = local_17;
+    if (_e30) {
+        return float3(0.0, 1.0, 0.0);
+    }
+    float vc = ((d1_ * d4_) - (d3_ * d2_));
+    if ((vc <= 0.0)) {
+        local_18 = (d1_ >= 0.0);
+    } else {
+        local_18 = false;
+    }
+    bool _e45 = local_18;
+    if (_e45) {
+        local_19 = (d3_ <= 0.0);
+    } else {
+        local_19 = false;
+    }
+    bool _e51 = local_19;
+    if (_e51) {
+        float v = (d1_ / (d1_ - d3_));
+        return float3((1.0 - v), v, 0.0);
+    }
+    float3 cp = (p_2 - c_4);
+    float d5_ = dot(ab_1, cp);
+    float d6_ = dot(ac, cp);
+    if ((d6_ >= 0.0)) {
+        local_20 = (d5_ <= d6_);
+    } else {
+        local_20 = false;
+    }
+    bool _e67 = local_20;
+    if (_e67) {
+        return float3(0.0, 0.0, 1.0);
+    }
+    float vb = ((d5_ * d2_) - (d1_ * d6_));
+    if ((vb <= 0.0)) {
+        local_21 = (d2_ >= 0.0);
+    } else {
+        local_21 = false;
+    }
+    bool _e82 = local_21;
+    if (_e82) {
+        local_22 = (d6_ <= 0.0);
+    } else {
+        local_22 = false;
+    }
+    bool _e88 = local_22;
+    if (_e88) {
+        float w_1 = (d2_ / (d2_ - d6_));
+        return float3((1.0 - w_1), 0.0, w_1);
+    }
+    float va = ((d3_ * d6_) - (d5_ * d4_));
+    if ((va <= 0.0)) {
+        local_23 = ((d4_ - d3_) >= 0.0);
+    } else {
+        local_23 = false;
+    }
+    bool _e106 = local_23;
+    if (_e106) {
+        local_24 = ((d5_ - d6_) >= 0.0);
+    } else {
+        local_24 = false;
+    }
+    bool _e113 = local_24;
+    if (_e113) {
+        float w_2 = ((d4_ - d3_) / ((d4_ - d3_) + (d5_ - d6_)));
+        return float3(0.0, (1.0 - w_2), w_2);
+    }
+    float denom = (1.0 / max(((va + vb) + vc), 1e-12));
+    float v_1 = (vb * denom);
+    float w_3 = (vc * denom);
+    return float3(((1.0 - v_1) - w_3), v_1, w_3);
+}
+
+float2 seg_seg_closest(float3 p1_1, float3 q1_, float3 p2_, float3 q2_)
+{
+    float s_1 = 0.0;
+    float t = 0.0;
+    bool local_25 = (bool)0;
+
+    float3 d1_1 = (q1_ - p1_1);
+    float3 d2_1 = (q2_ - p2_);
+    float3 r_2 = (p1_1 - p2_);
+    float a_2 = dot(d1_1, d1_1);
+    float e_3 = dot(d2_1, d2_1);
+    float f_1 = dot(d2_1, r_2);
+    if ((a_2 <= 1e-12)) {
+        local_25 = (e_3 <= 1e-12);
+    } else {
+        local_25 = false;
+    }
+    bool _e21 = local_25;
+    if (_e21) {
+        return float2(0.0, 0.0);
+    }
+    if ((a_2 <= 1e-12)) {
+        t = clamp((f_1 / e_3), 0.0, 1.0);
+    } else {
+        float c_5 = dot(d1_1, r_2);
+        if ((e_3 <= 1e-12)) {
+            s_1 = clamp((-(c_5) / a_2), 0.0, 1.0);
+        } else {
+            float b_2 = dot(d1_1, d2_1);
+            float denom_1 = ((a_2 * e_3) - (b_2 * b_2));
+            if ((denom_1 > 1e-12)) {
+                s_1 = clamp((((b_2 * f_1) - (c_5 * e_3)) / denom_1), 0.0, 1.0);
+            }
+            float _e52 = s_1;
+            t = (((b_2 * _e52) + f_1) / e_3);
+            float _e56 = t;
+            if ((_e56 < 0.0)) {
+                t = 0.0;
+                s_1 = clamp((-(c_5) / a_2), 0.0, 1.0);
+            } else {
+                float _e65 = t;
+                if ((_e65 > 1.0)) {
+                    t = 1.0;
+                    s_1 = clamp(((b_2 - c_5) / a_2), 0.0, 1.0);
+                }
+            }
+        }
+    }
+    float _e74 = s_1;
+    float _e75 = t;
+    return float2(_e74, _e75);
+}
+
+[numthreads(64, 1, 1)]
+void prepare_step(uint3 gid : SV_DispatchThreadID)
+{
+    float3 pin_tgt = (float3)0;
+    float3 pred = (float3)0;
+    uint ci = 0u;
+
+    uint i_3 = gid.x;
+    uint _e4 = sim.num_verts;
+    if ((i_3 >= _e4)) {
+        return;
+    }
+    float4 p_4 = asfloat(pos_curr.Load4(i_3*16));
+    float4 v_2 = asfloat(vel_curr.Load4(i_3*16));
+    bool pinned = (v_2.w > 0.5);
+    float _e17 = sim.damping;
+    float _e21 = sim.dt;
+    float damp = exp((-(_e17) * _e21));
+    float _e27 = sim.dt;
+    float3 y = (p_4.xyz + ((_e27 * damp) * v_2.xyz));
+    if (pinned) {
+        pin_tgt = p_4.xyz;
+        uint _e37 = sim.ee_params.w;
+        if ((_e37 > 0u)) {
+            float4 pt = asfloat(pin_targets.Load4(i_3*16));
+            if ((pt.w > 0.5)) {
+                pin_tgt = pt.xyz;
+            }
+        }
+        float3 _e49 = pin_tgt;
+        inertial.Store4(i_3*16, asuint(float4(_e49, p_4.w)));
+        candidate.Store4(i_3*16, asuint(float4(p_4.xyz, v_2.w)));
+        float3 _e59 = pin_tgt;
+        pred_disp.Store4(i_3*16, asuint(float4((_e59 - p_4.xyz), 1.0)));
+        return;
+    }
+    inertial.Store4(i_3*16, asuint(float4(y, p_4.w)));
+    pred = y;
+    float _e70 = pred.y;
+    float _e73 = sim.gravity;
+    float _e76 = sim.dt;
+    float _e80 = sim.dt;
+    pred.y = (_e70 - ((_e73 * _e76) * _e80));
+    float _e85 = pred.y;
+    float _e89 = sim.aniso_params.w;
+    pred.y = max(_e85, _e89);
+    float _e94 = sim.sphere_pos.w;
+    if ((_e94 > 0.0)) {
+        float3 _e97 = pred;
+        float4 _e100 = sim.sphere_pos;
+        float3 rel_2 = (_e97 - _e100.xyz);
+        float dist_1 = max(length(rel_2), 1e-6);
+        float _e109 = sim.sphere_pos.w;
+        if ((dist_1 < _e109)) {
+            float4 _e113 = sim.sphere_pos;
+            float _e118 = sim.sphere_pos.w;
+            pred = (_e113.xyz + (rel_2 * (_e118 / dist_1)));
+        }
+    }
+    float _e125 = sim.box_pos.w;
+    if ((_e125 > 0.5)) {
+        float3 _e128 = pred;
+        const float4 _e129 = eval_box_sdf(_e128);
+        if ((_e129.w < 0.0)) {
+            float3 _e133 = pred;
+            pred = (_e133 - (_e129.w * _e129.xyz));
+        }
+    }
+    uint _e141 = sim.ee_params.z;
+    uint ncap = min(_e141, 32u);
+    uint2 loop_bound_10 = uint2(4294967295u, 4294967295u);
+    bool loop_init_10 = true;
+    while(true) {
+        if (all(loop_bound_10 == uint2(0u, 0u))) { break; }
+        loop_bound_10 -= uint2(loop_bound_10.y == 0u, 1u);
+        if (!loop_init_10) {
+            uint _e174 = ci;
+            ci = (_e174 + 1u);
+        }
+        loop_init_10 = false;
+        uint _e146 = ci;
+        if ((_e146 < ncap)) {
+        } else {
+            break;
+        }
+        {
+            uint _e150 = ci;
+            Capsule cap = cap_set.caps[_e150];
+            if ((cap.p0_r.w > 0.0)) {
+                float3 _e157 = pred;
+                const float4 _e164 = eval_capsule_sdf(_e157, cap.p0_r.xyz, cap.p1_pad.xyz, cap.p0_r.w);
+                if ((_e164.w < 0.0)) {
+                    float3 _e168 = pred;
+                    pred = (_e168 - (_e164.w * _e164.xyz));
+                }
+            }
+        }
+    }
+    candidate.Store4(i_3*16, asuint(float4(p_4.xyz, v_2.w)));
+    float3 _e183 = pred;
+    pred_disp.Store4(i_3*16, asuint(float4((_e183 - p_4.xyz), 0.0)));
+    return;
+}
+
+[numthreads(64, 1, 1)]
+void vertex_grad_sdf(uint3 gid_1 : SV_DispatchThreadID)
+{
+    float3 g = (float3)0;
+    uint ci_1 = 0u;
+    bool local = (bool)0;
+    uint w = 0u;
+
+    uint i_4 = gid_1.x;
+    uint _e4 = sim.num_verts;
+    if ((i_4 >= _e4)) {
+        return;
+    }
+    float4 _e8 = asfloat(candidate.Load4(i_4*16));
+    float3 x_1 = _e8.xyz;
+    float4 _e12 = asfloat(pos_curr.Load4(i_4*16));
+    float3 x_prev = _e12.xyz;
+    float mass = asfloat(pos_curr.Load(12+i_4*16));
+    float4 _e20 = asfloat(inertial.Load4(i_4*16));
+    float3 y_1 = _e20.xyz;
+    float pinned_f = asfloat(vel_curr.Load(12+i_4*16));
+    float _e28 = sim.dt;
+    float _e31 = sim.dt;
+    float inv_dt2_ = (1.0 / (_e28 * _e31));
+    g = ((mass * inv_dt2_) * (x_1 - y_1));
+    float _e40 = g.y;
+    float _e43 = sim.gravity;
+    g.y = (_e40 + (_e43 * mass));
+    float _e48 = sim.friction_eps;
+    float _e51 = sim.dt;
+    float eps_1 = max((_e48 * _e51), 1e-6);
+    float3 _e55 = g;
+    float _e60 = sim.aniso_params.w;
+    float _e69 = sim.contact_r;
+    float _e73 = sim.sphere_vel.w;
+    float _e76 = sim.friction;
+    const float3 _e77 = eval_contact_and_friction((x_1.y - _e60), float3(0.0, 1.0, 0.0), (x_1 - x_prev), _e69, _e73, _e76, eps_1);
+    g = (_e55 + _e77);
+    float _e82 = sim.sphere_pos.w;
+    if ((_e82 > 0.0)) {
+        float4 _e87 = sim.sphere_pos;
+        float3 rel_3 = (x_1 - _e87.xyz);
+        float dist_2 = max(length(rel_3), 1e-6);
+        float3 n_3 = (rel_3 / (dist_2).xxx);
+        float4 _e97 = sim.sphere_vel;
+        float _e102 = sim.sphere_vel.y;
+        float _e109 = sim.curv_thresh;
+        float3 surf_v = ((_e109 > 0.5) ? cross(float3(0.0, _e102, 0.0), rel_3) : _e97.xyz);
+        float _e116 = sim.dt;
+        float3 rel_u = ((x_1 - x_prev) - (_e116 * surf_v));
+        float3 _e119 = g;
+        float _e123 = sim.sphere_pos.w;
+        float _e127 = sim.contact_r;
+        float _e131 = sim.sphere_vel.w;
+        float _e134 = sim.friction;
+        const float3 _e135 = eval_contact_and_friction((dist_2 - _e123), n_3, rel_u, _e127, _e131, _e134, eps_1);
+        g = (_e119 + _e135);
+    }
+    float _e140 = sim.box_pos.w;
+    if ((_e140 > 0.5)) {
+        const float4 _e143 = eval_box_sdf(x_1);
+        float _e147 = sim.box_rot0_.w;
+        float _e151 = sim.box_rot1_.w;
+        float _e155 = sim.box_rot2_.w;
+        float3 bvel = float3(_e147, _e151, _e155);
+        float _e160 = sim.dt;
+        float3 rel_u_1 = ((x_1 - x_prev) - (_e160 * bvel));
+        float3 _e163 = g;
+        float _e168 = sim.contact_r;
+        float _e172 = sim.sphere_vel.w;
+        float _e175 = sim.friction;
+        const float3 _e176 = eval_contact_and_friction(_e143.w, _e143.xyz, rel_u_1, _e168, _e172, _e175, eps_1);
+        g = (_e163 + _e176);
+    }
+    uint _e181 = sim.ee_params.z;
+    uint ncap_1 = min(_e181, 32u);
+    uint2 loop_bound_11 = uint2(4294967295u, 4294967295u);
+    bool loop_init_11 = true;
+    while(true) {
+        if (all(loop_bound_11 == uint2(0u, 0u))) { break; }
+        loop_bound_11 -= uint2(loop_bound_11.y == 0u, 1u);
+        if (!loop_init_11) {
+            uint _e233 = ci_1;
+            ci_1 = (_e233 + 1u);
+        }
+        loop_init_11 = false;
+        uint _e186 = ci_1;
+        if ((_e186 < ncap_1)) {
+        } else {
+            break;
+        }
+        {
+            uint _e190 = ci_1;
+            Capsule cap_1 = cap_set.caps[_e190];
+            if ((cap_1.p0_r.w > 0.0)) {
+                const float4 _e203 = eval_capsule_sdf(x_1, cap_1.p0_r.xyz, cap_1.p1_pad.xyz, cap_1.p0_r.w);
+                float _e207 = sim.contact_r;
+                if ((_e203.w < _e207)) {
+                    float _e212 = sim.dt;
+                    float3 rel_u_2 = ((x_1 - x_prev) - (_e212 * cap_1.vel.xyz));
+                    float3 _e217 = g;
+                    float _e222 = sim.contact_r;
+                    float _e226 = sim.sphere_vel.w;
+                    float _e229 = sim.friction;
+                    const float3 _e230 = eval_contact_and_friction(_e203.w, _e203.xyz, rel_u_2, _e222, _e226, _e229, eps_1);
+                    g = (_e217 + _e230);
+                }
+            }
+        }
+    }
+    float _e238 = sim.pull_target.w;
+    if ((_e238 > 0.0)) {
+        uint _e245 = sim.pull_vertex;
+        uint _e248 = sim.num_verts;
+        local = (_e245 < _e248);
+    } else {
+        local = false;
+    }
+    bool _e251 = local;
+    if (_e251) {
+        uint _e255 = sim.pull_vertex;
+        float4 rp = asfloat(rest_pos.Load4(_e255*16));
+        float4 rv_1 = asfloat(rest_pos.Load4(i_4*16));
+        if ((abs((rv_1.w - rp.w)) < 0.5)) {
+            float _e270 = sim.box_half.w;
+            float pinch_r = max(_e270, 0.06);
+            float3 r_off = (rv_1.xyz - rp.xyz);
+            float d2_2 = dot(r_off, r_off);
+            if ((d2_2 < (pinch_r * pinch_r))) {
+                float sigma = (pinch_r * 0.48);
+                float w_4 = exp((-(d2_2) / ((2.0 * sigma) * sigma)));
+                float4 _e289 = sim.pull_target;
+                float3 target_i = (_e289.xyz + (r_off * 0.65));
+                float3 _e294 = g;
+                float _e298 = sim.pull_target.w;
+                g = (_e294 + ((_e298 * w_4) * (x_1 - target_i)));
+            }
+        }
+    }
+    uint base_1 = (i_4 * 4u);
+    float _e310 = g.x;
+    { uint dummy_3 = 0; grad_u32_.InterlockedExchange((base_1 + 0u)*4, asuint(_e310), dummy_3); }
+    float _e317 = g.y;
+    { uint dummy_4 = 0; grad_u32_.InterlockedExchange((base_1 + 1u)*4, asuint(_e317), dummy_4); }
+    float _e324 = g.z;
+    { uint dummy_5 = 0; grad_u32_.InterlockedExchange((base_1 + 2u)*4, asuint(_e324), dummy_5); }
+    { uint dummy_6 = 0; grad_u32_.InterlockedExchange((base_1 + 3u)*4, asuint(pinned_f), dummy_6); }
+    uint2 loop_bound_12 = uint2(4294967295u, 4294967295u);
+    bool loop_init_12 = true;
+    while(true) {
+        if (all(loop_bound_12 == uint2(0u, 0u))) { break; }
+        loop_bound_12 -= uint2(loop_bound_12.y == 0u, 1u);
+        if (!loop_init_12) {
+            uint _e344 = w;
+            w = (_e344 + 1u);
+        }
+        loop_init_12 = false;
+        uint _e333 = w;
+        if ((_e333 < 8u)) {
+        } else {
+            break;
+        }
+        {
+            uint _e339 = w;
+            { uint dummy_7 = 0; grad_acc.InterlockedExchange(((i_4 * 8u) + _e339)*4, 0u, dummy_7); }
+        }
+    }
+    return;
+}
+
+[numthreads(64, 1, 1)]
+void grad_resolve(uint3 gid_2 : SV_DispatchThreadID)
+{
+    uint c = 0u;
+
+    uint i_5 = gid_2.x;
+    uint _e4 = sim.num_verts;
+    if ((i_5 >= _e4)) {
+        return;
+    }
+    uint a_3 = (i_5 * 8u);
+    uint b_3 = (i_5 * 4u);
+    uint flags; grad_acc.InterlockedOr((a_3 + 3u)*4, 0, flags);
+    uint nan_bits = (2143289344u | (flags & 0u));
+    uint2 loop_bound_13 = uint2(4294967295u, 4294967295u);
+    bool loop_init_13 = true;
+    while(true) {
+        if (all(loop_bound_13 == uint2(0u, 0u))) { break; }
+        loop_bound_13 -= uint2(loop_bound_13.y == 0u, 1u);
+        if (!loop_init_13) {
+            uint _e53 = c;
+            c = (_e53 + 1u);
+        }
+        loop_init_13 = false;
+        uint _e21 = c;
+        if ((_e21 < 3u)) {
+        } else {
+            break;
+        }
+        {
+            uint _e27 = c;
+            uint _e30; grad_acc.InterlockedOr(((a_3 + 4u) + _e27)*4, 0, _e30);
+            uint _e32 = c;
+            uint _e35; grad_acc.InterlockedOr((a_3 + _e32)*4, 0, _e35);
+            const float _e36 = grad_fix_to_f32_(_e30, _e35);
+            uint _e38 = c;
+            uint _e41; grad_u32_.InterlockedOr((b_3 + _e38)*4, 0, _e41);
+            float g_4 = (asfloat(_e41) + _e36);
+            uint _e45 = c;
+            { uint dummy_8 = 0; grad_u32_.InterlockedExchange((b_3 + _e45)*4, ((flags != 0u) ? nan_bits : asuint(g_4)), dummy_8); }
+        }
+    }
+    return;
+}
+
+[numthreads(64, 1, 1)]
+void cloth_elastic_grad(uint3 gid_3 : SV_DispatchThreadID)
+{
+    float3 p0_ = (float3)0;
+    float3 p1_ = (float3)0;
+    float3 g_aero = (0.0).xxx;
+    float3 v_rel = (float3)0;
+    bool local_1 = (bool)0;
+    bool local_2 = (bool)0;
+
+    uint idx = gid_3.x;
+    uint _e4 = sim.num_faces;
+    if ((idx < _e4)) {
+        float area = asfloat(face_area.Load(idx*4));
+        if ((area > 0.0)) {
+            uint4 f_2 = asuint(faces.Load4(idx*16));
+            float4 _e17 = asfloat(candidate.Load4(f_2.x*16));
+            float3 x0_ = _e17.xyz;
+            float4 _e22 = asfloat(candidate.Load4(f_2.y*16));
+            float3 a_4 = (_e22.xyz - x0_);
+            float4 _e28 = asfloat(candidate.Load4(f_2.z*16));
+            float3 b_4 = (_e28.xyz - x0_);
+            float4 dm = asfloat(face_dm_area.Load4(idx*16));
+            float3 f0_ = ((a_4 * dm.x) + (b_4 * dm.y));
+            float3 f1_ = ((a_4 * dm.z) + (b_4 * dm.w));
+            float3 cr = cross(f0_, f1_);
+            float det = dot(cr, cr);
+            float ratio = sqrt(max(det, 1e-20));
+            float _e52 = sim.aniso_params.x;
+            float _e56 = sim.aniso_params.x;
+            float warp_s = ((_e56 > 0.0) ? _e52 : 1.0);
+            float _e64 = sim.aniso_params.y;
+            float _e68 = sim.aniso_params.y;
+            float weft_s = ((_e68 > 0.0) ? _e64 : 1.0);
+            float base_s = min(warp_s, weft_s);
+            float _e76 = sim.mu;
+            float mu_eff = (_e76 * base_s);
+            float _e80 = sim.bulk;
+            float bulk_eff = (_e80 * base_s);
+            float _e91 = sim.stretch_slope;
+            float deriv = ((det < 1e-20) ? (_e91 * base_s) : (((bulk_eff * (ratio - 1.0)) - mu_eff) / (2.0 * ratio)));
+            p0_ = (area * ((mu_eff * f0_) + ((2.0 * deriv) * cross(f1_, cr))));
+            p1_ = (area * ((mu_eff * f1_) + ((2.0 * deriv) * cross(cr, f0_))));
+            float _e114 = sim.mu;
+            float ku = (_e114 * max((warp_s - base_s), 0.0));
+            float _e121 = sim.mu;
+            float kv = (_e121 * max((weft_s - base_s), 0.0));
+            if ((ku > 0.0)) {
+                float l0_ = max(length(f0_), 1e-6);
+                float3 _e131 = p0_;
+                p0_ = (_e131 + (((area * ku) * (1.0 - (1.0 / l0_))) * f0_));
+            }
+            if ((kv > 0.0)) {
+                float l1_ = max(length(f1_), 1e-6);
+                float3 _e145 = p1_;
+                p1_ = (_e145 + (((area * kv) * (1.0 - (1.0 / l1_))) * f1_));
+            }
+            float3 _e154 = p0_;
+            float3 _e157 = p1_;
+            float3 g1_ = ((_e154 * dm.x) + (_e157 * dm.z));
+            float3 _e161 = p0_;
+            float3 _e164 = p1_;
+            float3 g2_ = ((_e161 * dm.y) + (_e164 * dm.w));
+            float _e174 = sim.wind_vec.w;
+            if ((_e174 > 0.0)) {
+                float3 n_raw = cross(a_4, b_4);
+                float n_len = length(n_raw);
+                if ((n_len > 1e-7)) {
+                    float3 n_hat = (n_raw / (n_len).xxx);
+                    float cur_area = (0.5 * n_len);
+                    float4 _e188 = asfloat(vel_curr.Load4(f_2.x*16));
+                    float4 _e193 = asfloat(vel_curr.Load4(f_2.y*16));
+                    float4 _e199 = asfloat(vel_curr.Load4(f_2.z*16));
+                    float3 v_face = (((_e188.xyz + _e193.xyz) + _e199.xyz) * 0.33333334);
+                    float4 _e206 = sim.wind_vec;
+                    v_rel = (_e206.xyz - v_face);
+                    float3 _e210 = v_rel;
+                    float v_mag = length(_e210);
+                    if ((v_mag > 25.0)) {
+                        float3 _e214 = v_rel;
+                        v_rel = (_e214 * (25.0 / v_mag));
+                    }
+                    float3 _e218 = v_rel;
+                    float vn = dot(_e218, n_hat);
+                    float3 _e220 = v_rel;
+                    float3 v_tan = (_e220 - (vn * n_hat));
+                    float _e226 = sim.wind_vec.w;
+                    float3 f_drag = ((((_e226 * cur_area) * abs(vn)) * vn) * n_hat);
+                    float _e235 = sim.aniso_params.z;
+                    float3 f_lift = (((_e235 * cur_area) * min(v_mag, 25.0)) * v_tan);
+                    g_aero = (-0.33333334 * (f_drag + f_lift));
+                }
+            }
+            float3 _e247 = g_aero;
+            add_grad_vec3_(f_2.x, ((-(g1_) - g2_) + _e247));
+            float3 _e250 = g_aero;
+            add_grad_vec3_(f_2.y, (g1_ + _e250));
+            float3 _e253 = g_aero;
+            add_grad_vec3_(f_2.z, (g2_ + _e253));
+        }
+    }
+    uint _e257 = sim.num_hinges;
+    if ((idx < _e257)) {
+        float hw = asfloat(hinge_weight.Load(idx*4));
+        if ((hw > 0.0)) {
+            uint4 h_4 = asuint(hinges.Load4(idx*16));
+            float4 _e270 = asfloat(candidate.Load4(h_4.x*16));
+            float3 x0_1 = _e270.xyz;
+            float4 _e275 = asfloat(candidate.Load4(h_4.y*16));
+            float3 x1_ = _e275.xyz;
+            float4 _e280 = asfloat(candidate.Load4(h_4.z*16));
+            float3 x2_ = _e280.xyz;
+            float4 _e285 = asfloat(candidate.Load4(h_4.w*16));
+            float3 x3_ = _e285.xyz;
+            float3 a_5 = (x2_ - x0_1);
+            float3 b_5 = (x3_ - x0_1);
+            float3 c_6 = (x3_ - x1_);
+            float3 d_1 = (x2_ - x1_);
+            float3 first = cross(a_5, b_5);
+            float3 second = cross(c_6, d_1);
+            float3 edge = (x3_ - x2_);
+            float al = length(first);
+            float bl = length(second);
+            float el = length(edge);
+            if ((al >= 1e-6)) {
+                local_1 = (bl >= 1e-6);
+            } else {
+                local_1 = false;
+            }
+            bool _e304 = local_1;
+            if (_e304) {
+                local_2 = (el >= 1e-6);
+            } else {
+                local_2 = false;
+            }
+            bool _e310 = local_2;
+            if (_e310) {
+                float3 n1_ = (first / (al).xxx);
+                float3 n2_ = (second / (bl).xxx);
+                float3 t_6 = (edge / (el).xxx);
+                float3 cr_1 = cross(n1_, n2_);
+                float ca = dot(n1_, n2_);
+                float sa = dot(t_6, cr_1);
+                float angle = atan2(sa, ca);
+                float sc = ((hw * angle) / max(((ca * ca) + (sa * sa)), 1e-12));
+                float dc = (-(sa) * sc);
+                float ds = (ca * sc);
+                const float3 _e335 = normal_deriv(n1_, al, ((dc * n2_) + (ds * cross(n2_, t_6))));
+                const float3 _e340 = normal_deriv(n2_, bl, ((dc * n1_) + (ds * cross(t_6, n1_))));
+                const float3 _e342 = normal_deriv(t_6, el, (ds * cr_1));
+                float3 ga = cross(b_5, _e335);
+                float3 gb = cross(_e335, a_5);
+                float3 gc = cross(d_1, _e340);
+                float3 gd = cross(_e340, c_6);
+                add_grad_vec3_(h_4.x, (-(ga) - gb));
+                add_grad_vec3_(h_4.y, (-(gc) - gd));
+                add_grad_vec3_(h_4.z, ((ga + gd) - _e342));
+                add_grad_vec3_(h_4.w, ((gb + gc) + _e342));
+                return;
+            } else {
+                return;
+            }
+        } else {
+            return;
+        }
+    } else {
+        return;
+    }
+}
+
+[numthreads(64, 1, 1)]
+void bp_clear_vt(uint3 gid_4 : SV_DispatchThreadID)
+{
+    bp_clear_table(gid_4.x);
+    if ((gid_4.x == 0u)) {
+        { uint dummy_9 = 0; pair_counts.InterlockedExchange(0, 0u, dummy_9); }
+        { uint dummy_10 = 0; pair_counts.InterlockedExchange(4, 0u, dummy_10); }
+        return;
+    } else {
+        return;
+    }
+}
+
+[numthreads(64, 1, 1)]
+void bp_clear_ee(uint3 gid_5 : SV_DispatchThreadID)
+{
+    bp_clear_table(gid_5.x);
+    if ((gid_5.x == 0u)) {
+        { uint dummy_11 = 0; pair_counts.InterlockedExchange(4, 0u, dummy_11); }
+        return;
+    } else {
+        return;
+    }
+}
+
+[numthreads(64, 1, 1)]
+void bp_extent_faces(uint3 gid_6 : SV_DispatchThreadID, uint li : SV_GroupIndex)
+{
+    if (li == 0) {
+        wg_h = (uint)0;
+    }
+    GroupMemoryBarrierWithGroupSync();
+    if ((li == 0u)) {
+        { uint dummy_12 = 0; InterlockedExchange(wg_h, 0u, dummy_12); }
+    }
+    GroupMemoryBarrierWithGroupSync();
+    uint f_id_1 = gid_6.x;
+    uint _e9 = sim.num_faces;
+    if ((f_id_1 < _e9)) {
+        uint4 f_3 = asuint(faces.Load4(f_id_1*16));
+        if ((f_3.w != 0u)) {
+            bp_store_box(f_id_1, (0.0).xxx, (0.0).xxx, BP_NONE);
+        } else {
+            float4 _e25 = asfloat(candidate.Load4(f_3.x*16));
+            float3 a_6 = _e25.xyz;
+            float4 _e30 = asfloat(candidate.Load4(f_3.y*16));
+            float3 b_6 = _e30.xyz;
+            float4 _e35 = asfloat(candidate.Load4(f_3.z*16));
+            float3 c_7 = _e35.xyz;
+            float3 lo_4 = min(a_6, min(b_6, c_7));
+            float3 hi_4 = max(a_6, max(b_6, c_7));
+            bp_store_box(f_id_1, lo_4, hi_4, f_id_1);
+            const uint _e42 = bp_half_extent(lo_4, hi_4);
+            uint _e43; InterlockedMax(wg_h, _e42, _e43);
+        }
+    }
+    GroupMemoryBarrierWithGroupSync();
+    if ((li == 0u)) {
+        const uint _e48 = bp_state(BP_H);
+        uint _e51; InterlockedOr(wg_h, 0, _e51);
+        uint _e52; bp_table.InterlockedMax(_e48*4, _e51, _e52);
+        return;
+    } else {
+        return;
+    }
+}
+
+[numthreads(64, 1, 1)]
+void bp_extent_edges(uint3 gid_7 : SV_DispatchThreadID, uint li_1 : SV_GroupIndex)
+{
+    if (li_1 == 0) {
+        wg_h = (uint)0;
+    }
+    GroupMemoryBarrierWithGroupSync();
+    if ((li_1 == 0u)) {
+        { uint dummy_13 = 0; InterlockedExchange(wg_h, 0u, dummy_13); }
+    }
+    GroupMemoryBarrierWithGroupSync();
+    uint e_id = gid_7.x;
+    uint _e9 = sim.num_edges;
+    if ((e_id < _e9)) {
+        uint2 e_4 = asuint(edges.Load2(e_id*8));
+        float4 _e17 = asfloat(candidate.Load4(e_4.x*16));
+        float3 p_5 = _e17.xyz;
+        float4 _e22 = asfloat(candidate.Load4(e_4.y*16));
+        float3 q_2 = _e22.xyz;
+        float3 lo_5 = min(p_5, q_2);
+        float3 hi_5 = max(p_5, q_2);
+        bp_store_box(e_id, lo_5, hi_5, e_id);
+        const uint _e27 = bp_half_extent(lo_5, hi_5);
+        uint _e28; InterlockedMax(wg_h, _e27, _e28);
+    }
+    GroupMemoryBarrierWithGroupSync();
+    if ((li_1 == 0u)) {
+        const uint _e33 = bp_state(BP_H);
+        uint _e36; InterlockedOr(wg_h, 0, _e36);
+        uint _e37; bp_table.InterlockedMax(_e33*4, _e36, _e37);
+        return;
+    } else {
+        return;
+    }
+}
+
+[numthreads(64, 1, 1)]
+void bp_count_faces(uint3 gid_8 : SV_DispatchThreadID)
+{
+    uint _e4 = sim.num_faces;
+    if ((gid_8.x < _e4)) {
+        bp_count(gid_8.x);
+        return;
+    } else {
+        return;
+    }
+}
+
+[numthreads(64, 1, 1)]
+void bp_count_edges(uint3 gid_9 : SV_DispatchThreadID)
+{
+    uint _e4 = sim.num_edges;
+    if ((gid_9.x < _e4)) {
+        bp_count(gid_9.x);
+        return;
+    } else {
+        return;
+    }
+}
+
+[numthreads(64, 1, 1)]
+void bp_scatter_faces(uint3 gid_10 : SV_DispatchThreadID)
+{
+    uint _e4 = sim.num_faces;
+    if ((gid_10.x < _e4)) {
+        bp_scatter(gid_10.x);
+        return;
+    } else {
+        return;
+    }
+}
+
+[numthreads(64, 1, 1)]
+void bp_scatter_edges(uint3 gid_11 : SV_DispatchThreadID)
+{
+    uint _e4 = sim.num_edges;
+    if ((gid_11.x < _e4)) {
+        bp_scatter(gid_11.x);
+        return;
+    } else {
+        return;
+    }
+}
+
+[numthreads(64, 1, 1)]
+void bp_query_vt(uint3 gid_12 : SV_DispatchThreadID)
+{
+    uint v_id_2 = gid_12.x;
+    uint _e4 = sim.num_verts;
+    if ((v_id_2 >= _e4)) {
+        return;
+    }
+    const uint _e10 = bp_visit_vt(v_id_2, false, 0u);
+    bp_q.Store(v_id_2*4, asuint(_e10));
+    return;
+}
+
+[numthreads(64, 1, 1)]
+void bp_query_ee(uint3 gid_13 : SV_DispatchThreadID)
+{
+    bool local_3 = (bool)0;
+
+    uint e0_2 = gid_13.x;
+    uint _e5 = sim.ee_params.y;
+    if (!((_e5 == 0u))) {
+        uint _e13 = sim.num_edges;
+        local_3 = (e0_2 >= _e13);
+    } else {
+        local_3 = true;
+    }
+    bool _e16 = local_3;
+    if (_e16) {
+        return;
+    }
+    const uint _e21 = bp_visit_ee(e0_2, false, 0u);
+    bp_q.Store(e0_2*4, asuint(_e21));
+    return;
+}
+
+[numthreads(64, 1, 1)]
+void bp_rebuild_vt(uint3 gid_14 : SV_DispatchThreadID)
+{
+    bool local_4 = (bool)0;
+
+    uint v_id_3 = gid_14.x;
+    uint _e4 = sim.num_verts;
+    if ((v_id_3 >= _e4)) {
+        return;
+    }
+    uint n_4 = asuint(bp_q.Load(v_id_3*4));
+    uint _e12 = sim.num_verts;
+    uint off_2 = asuint(bp_q.Load((_e12 + v_id_3)*4));
+    if (!((n_4 == 0u))) {
+        uint _e24 = sim.max_vt_pairs;
+        local_4 = ((off_2 + n_4) > _e24);
+    } else {
+        local_4 = true;
+    }
+    bool _e27 = local_4;
+    if (_e27) {
+        return;
+    }
+    const uint _e29 = bp_visit_vt(v_id_3, true, off_2);
+    const uint _e32 = bp_state(BP_KEPT);
+    uint _e35; bp_table.InterlockedMax(_e32*4, (off_2 + n_4), _e35);
+    return;
+}
+
+[numthreads(64, 1, 1)]
+void bp_rebuild_ee(uint3 gid_15 : SV_DispatchThreadID)
+{
+    bool local_5 = (bool)0;
+    bool local_6 = (bool)0;
+
+    uint e0_3 = gid_15.x;
+    uint _e5 = sim.ee_params.y;
+    if (!((_e5 == 0u))) {
+        uint _e13 = sim.num_edges;
+        local_5 = (e0_3 >= _e13);
+    } else {
+        local_5 = true;
+    }
+    bool _e16 = local_5;
+    if (_e16) {
+        return;
+    }
+    uint n_5 = asuint(bp_q.Load(e0_3*4));
+    uint _e23 = sim.num_edges;
+    uint off_3 = asuint(bp_q.Load((_e23 + e0_3)*4));
+    if (!((n_5 == 0u))) {
+        uint _e36 = sim.ee_params.x;
+        local_6 = ((off_3 + n_5) > _e36);
+    } else {
+        local_6 = true;
+    }
+    bool _e39 = local_6;
+    if (_e39) {
+        return;
+    }
+    const uint _e41 = bp_visit_ee(e0_3, true, off_3);
+    const uint _e44 = bp_state(BP_KEPT);
+    uint _e47; bp_table.InterlockedMax(_e44*4, (off_3 + n_5), _e47);
+    return;
+}
+
+[numthreads(64, 1, 1)]
+void cloth_vt_contact_grad(uint3 gid_16 : SV_DispatchThreadID)
+{
+    bool local_7 = (bool)0;
+
+    uint pair_idx = gid_16.x;
+    uint vt_n; pair_counts.InterlockedOr(0, 0, vt_n);
+    if ((pair_idx >= vt_n)) {
+        return;
+    }
+    uint2 pair = asuint(vt_pairs.Load2(pair_idx*8));
+    uint v_id_4 = pair.x;
+    uint4 f_4 = asuint(faces.Load4(pair.y*16));
+    float4 _e16 = asfloat(candidate.Load4(v_id_4*16));
+    float3 p_6 = _e16.xyz;
+    float4 _e21 = asfloat(candidate.Load4(f_4.x*16));
+    float3 a_7 = _e21.xyz;
+    float4 _e26 = asfloat(candidate.Load4(f_4.y*16));
+    float3 b_7 = _e26.xyz;
+    float4 _e31 = asfloat(candidate.Load4(f_4.z*16));
+    float3 c_8 = _e31.xyz;
+    const float3 _e33 = tri_closest_bary(a_7, b_7, c_8, p_6);
+    float3 closest = (((_e33.x * a_7) + (_e33.y * b_7)) + (_e33.z * c_8));
+    float3 sep = (p_6 - closest);
+    float dist_3 = length(sep);
+    float _e46 = sim.contact_r;
+    if (!((dist_3 >= _e46))) {
+        local_7 = (dist_3 <= 1e-8);
+    } else {
+        local_7 = true;
+    }
+    bool _e54 = local_7;
+    if (_e54) {
+        return;
+    }
+    float3 normal_1 = (sep / (dist_3).xxx);
+    float4 _e59 = asfloat(pos_curr.Load4(v_id_4*16));
+    float4 _e66 = asfloat(pos_curr.Load4(f_4.x*16));
+    float4 _e75 = asfloat(pos_curr.Load4(f_4.y*16));
+    float4 _e84 = asfloat(pos_curr.Load4(f_4.z*16));
+    float3 rel_u_3 = ((((p_6 - _e59.xyz) - (_e33.x * (a_7 - _e66.xyz))) - (_e33.y * (b_7 - _e75.xyz))) - (_e33.z * (c_8 - _e84.xyz)));
+    float _e91 = sim.friction_eps;
+    float _e94 = sim.dt;
+    float eps_2 = max((_e91 * _e94), 1e-6);
+    float _e100 = sim.contact_r;
+    float _e103 = sim.contact_k;
+    float _e106 = sim.friction;
+    const float3 _e107 = eval_contact_and_friction(dist_3, normal_1, rel_u_3, _e100, _e103, _e106, eps_2);
+    add_grad_vec3_(v_id_4, _e107);
+    add_grad_vec3_(f_4.x, (-(_e33.x) * _e107));
+    add_grad_vec3_(f_4.y, (-(_e33.y) * _e107));
+    add_grad_vec3_(f_4.z, (-(_e33.z) * _e107));
+    return;
+}
+
+[numthreads(64, 1, 1)]
+void cloth_ee_contact_grad(uint3 gid_17 : SV_DispatchThreadID)
+{
+    bool local_8 = (bool)0;
+
+    uint pair_idx_1 = gid_17.x;
+    uint ee_n; pair_counts.InterlockedOr(4, 0, ee_n);
+    if ((pair_idx_1 >= ee_n)) {
+        return;
+    }
+    uint2 pair_1 = asuint(ee_pairs.Load2(pair_idx_1*8));
+    uint2 ea_1 = asuint(edges.Load2(pair_1.x*8));
+    uint2 eb_1 = asuint(edges.Load2(pair_1.y*8));
+    float4 _e20 = asfloat(candidate.Load4(ea_1.x*16));
+    float3 p1_2 = _e20.xyz;
+    float4 _e25 = asfloat(candidate.Load4(ea_1.y*16));
+    float3 q1_1 = _e25.xyz;
+    float4 _e30 = asfloat(candidate.Load4(eb_1.x*16));
+    float3 p2_1 = _e30.xyz;
+    float4 _e35 = asfloat(candidate.Load4(eb_1.y*16));
+    float3 q2_1 = _e35.xyz;
+    const float2 _e37 = seg_seg_closest(p1_2, q1_1, p2_1, q2_1);
+    float s_3 = _e37.x;
+    float t_7 = _e37.y;
+    float3 c1_1 = lerp(p1_2, q1_1, s_3);
+    float3 c2_ = lerp(p2_1, q2_1, t_7);
+    float3 sep_1 = (c1_1 - c2_);
+    float dist_4 = length(sep_1);
+    float _e46 = sim.contact_r;
+    if (!((dist_4 >= _e46))) {
+        local_8 = (dist_4 <= 1e-8);
+    } else {
+        local_8 = true;
+    }
+    bool _e54 = local_8;
+    if (_e54) {
+        return;
+    }
+    float3 normal_2 = (sep_1 / (dist_4).xxx);
+    float4 _e62 = asfloat(pos_curr.Load4(ea_1.x*16));
+    float4 _e69 = asfloat(pos_curr.Load4(ea_1.y*16));
+    float4 _e79 = asfloat(pos_curr.Load4(eb_1.x*16));
+    float4 _e87 = asfloat(pos_curr.Load4(eb_1.y*16));
+    float3 rel_u_4 = (((((1.0 - s_3) * (p1_2 - _e62.xyz)) + (s_3 * (q1_1 - _e69.xyz))) - ((1.0 - t_7) * (p2_1 - _e79.xyz))) - (t_7 * (q2_1 - _e87.xyz)));
+    float _e94 = sim.friction_eps;
+    float _e97 = sim.dt;
+    float eps_3 = max((_e94 * _e97), 1e-6);
+    float _e103 = sim.contact_r;
+    float _e106 = sim.contact_k;
+    float _e111 = sim.friction;
+    const float3 _e112 = eval_contact_and_friction(dist_4, normal_2, rel_u_4, _e103, (_e106 * 0.5), _e111, eps_3);
+    add_grad_vec3_(ea_1.x, ((1.0 - s_3) * _e112));
+    add_grad_vec3_(ea_1.y, (s_3 * _e112));
+    add_grad_vec3_(eb_1.x, (-((1.0 - t_7)) * _e112));
+    add_grad_vec3_(eb_1.y, (-(t_7) * _e112));
+    return;
+}

@@ -1,0 +1,1716 @@
+// SPDX-License-Identifier: Apache-2.0
+// Generated from pinned TinyNeDO; see NOTICE and tools/compile-shaders.mjs.
+#pragma use_dxc
+#pragma kernel nedo_reduce
+#pragma kernel nedo_restrict
+#pragma kernel nedo_encode
+#pragma kernel nedo_update
+#pragma kernel nedo_prolong
+#pragma kernel nedo_coarse1_
+#pragma kernel nedo_coarse2_
+#pragma kernel nedo_finish
+struct NedoUniforms {
+    uint num_verts;
+    uint num_reduce_parts;
+    uint num_clusters;
+    uint _pad0_;
+};
+
+static const uint W = 32u;
+static const uint HIDDEN = 64u;
+static const uint WG_SIZE = 64u;
+static const float NORM_EPS = 1e-5;
+static const float TINY_F32_ = 1.1754944e-38;
+static const float MIN_LOG_SCALE = -11.5;
+static const float MAX_LOG_SCALE = 0.5;
+static const float POOL_SCALE = 4096.0;
+static const uint OFF_W1_ = 0u;
+static const uint OFF_B1_ = 384u;
+static const uint OFF_W2_ = 416u;
+static const uint OFF_B2_ = 1440u;
+static const uint OFF_GAMMA1_ = 1472u;
+static const uint OFF_BETA1_ = 1504u;
+static const uint OFF_PROJ_W = 1536u;
+static const uint OFF_PROJ_B = 2560u;
+static const uint OFF_W3_ = 2592u;
+static const uint OFF_B3_ = 4640u;
+static const uint OFF_W4_ = 4704u;
+static const uint OFF_B4_ = 6752u;
+static const uint OFF_D1_W = 6784u;
+static const uint OFF_D1_B = 7808u;
+static const uint OFF_D2_W = 7840u;
+static const uint OFF_D2_B = 7968u;
+static const uint OFF_S1_W = 7972u;
+static const uint OFF_S1_B = 8996u;
+static const uint OFF_S2_W = 9028u;
+static const uint OFF_S2_B = 9156u;
+static const uint OFF_WC1_W = 9160u;
+static const uint OFF_WC1_B = 10184u;
+static const uint OFF_WC2_W = 10216u;
+static const uint OFF_WC2_B = 11240u;
+
+cbuffer u_nedo : register(b0) { NedoUniforms u_nedo; }
+ByteAddressBuffer weights : register(t1);
+ByteAddressBuffer csr_row_ptr : register(t2);
+ByteAddressBuffer csr_neighbors : register(t3);
+ByteAddressBuffer cluster_id : register(t4);
+ByteAddressBuffer cluster_inv_size : register(t5);
+ByteAddressBuffer coarse_row_ptr : register(t6);
+ByteAddressBuffer coarse_neighbors : register(t7);
+ByteAddressBuffer grad_in : register(t0, space1);
+RWByteAddressBuffer raw_grad : register(u1, space1);
+ByteAddressBuffer last_grad : register(t2, space1);
+ByteAddressBuffer last_update : register(t3, space1);
+RWByteAddressBuffer log_scale : register(u4, space1);
+RWByteAddressBuffer update_out : register(u5, space1);
+RWByteAddressBuffer reduce_stats : register(u0, space2);
+RWByteAddressBuffer h0_buf : register(u1, space2);
+RWByteAddressBuffer v_buf : register(u2, space2);
+RWByteAddressBuffer dir_buf : register(u3, space2);
+RWByteAddressBuffer pool_acc : register(u4, space2);
+RWByteAddressBuffer coarse_acc : register(u5, space2);
+RWByteAddressBuffer coarse_h : register(u6, space2);
+RWByteAddressBuffer coarse_out : register(u7, space2);
+groupshared float wg_peak[64];
+groupshared float wg_sq[64];
+groupshared float wg_free[64];
+groupshared float wg_stage1_w[1536];
+groupshared float wg_rms;
+groupshared float wg_pool_local[2048];
+groupshared float3 wg_next_scale;
+
+float safe_tanh(float x)
+{
+    return tanh(clamp(x, -15.0, 15.0));
+}
+
+float soft_clip(float x_1)
+{
+    const float _e3 = safe_tanh((x_1 * 0.1));
+    return (10.0 * _e3);
+}
+
+float silu(float x_2)
+{
+    return (x_2 / (1.0 + exp(-(clamp(x_2, -20.0, 20.0)))));
+}
+
+float approx_erf(float x_3)
+{
+    float s_2 = ((x_3 >= 0.0) ? 1.0 : -1.0);
+    float ax = abs(x_3);
+    float t_1 = (1.0 / (1.0 + (0.3275911 * ax)));
+    float poly = (((((((((1.0614054 * t_1) - 1.4531521) * t_1) + 1.4214138) * t_1) - 0.28449672) * t_1) + 0.2548296) * t_1);
+    return (s_2 * (1.0 - (poly * exp((-(ax) * ax)))));
+}
+
+float gelu(float x_4)
+{
+    const float _e5 = approx_erf((x_4 * 0.70710677));
+    return ((0.5 * x_4) * (1.0 + _e5));
+}
+
+[numthreads(64, 1, 1)]
+void nedo_reduce(uint3 gid : SV_DispatchThreadID, uint3 lid : SV_GroupThreadID, uint3 wid : SV_GroupID, uint local_invocation_index : SV_GroupIndex)
+{
+    [loop]
+    for (uint zero_flat_index = local_invocation_index; zero_flat_index < 64u; zero_flat_index += 64u) {
+        uint zero_index = zero_flat_index;
+        wg_peak[zero_index] = (float)0;
+    }
+    [loop]
+    for (uint zero_flat_index_1 = local_invocation_index; zero_flat_index_1 < 64u; zero_flat_index_1 += 64u) {
+        uint zero_index_1 = zero_flat_index_1;
+        wg_sq[zero_index_1] = (float)0;
+    }
+    [loop]
+    for (uint zero_flat_index_2 = local_invocation_index; zero_flat_index_2 < 64u; zero_flat_index_2 += 64u) {
+        uint zero_index_2 = zero_flat_index_2;
+        wg_free[zero_index_2] = (float)0;
+    }
+    GroupMemoryBarrierWithGroupSync();
+    bool local = (bool)0;
+    uint ci = (uint)0;
+    float3 g = (0.0).xxx;
+    float is_free = 0.0;
+    uint s = 32u;
+    uint s_1 = 32u;
+
+    uint i = gid.x;
+    uint tid = lid.x;
+    if ((wid.x == 0u)) {
+        local = (tid < W);
+    } else {
+        local = false;
+    }
+    bool _e13 = local;
+    if (_e13) {
+        { int dummy = 0; pool_acc.InterlockedExchange(tid*4, int(0), dummy); }
+    }
+    uint _e19 = u_nedo.num_clusters;
+    uint c_total = (_e19 * W);
+    uint _e24 = u_nedo.num_reduce_parts;
+    uint stride = max((_e24 * WG_SIZE), WG_SIZE);
+    ci = i;
+    uint2 loop_bound = uint2(4294967295u, 4294967295u);
+    bool loop_init = true;
+    while(true) {
+        if (all(loop_bound == uint2(0u, 0u))) { break; }
+        loop_bound -= uint2(loop_bound.y == 0u, 1u);
+        if (!loop_init) {
+            uint _e36 = ci;
+            ci = (_e36 + stride);
+        }
+        loop_init = false;
+        uint _e30 = ci;
+        if ((_e30 < c_total)) {
+        } else {
+            break;
+        }
+        {
+            uint _e33 = ci;
+            { int dummy_1 = 0; coarse_acc.InterlockedExchange(_e33*4, int(0), dummy_1); }
+        }
+    }
+    uint _e45 = u_nedo.num_verts;
+    if ((i < _e45)) {
+        float4 g4_ = asfloat(grad_in.Load4(i*16));
+        if ((g4_.w < 0.5)) {
+            g = g4_.xyz;
+            is_free = 1.0;
+        }
+        float3 _e57 = g;
+        raw_grad.Store4(i*16, asuint(float4(_e57, g4_.w)));
+    }
+    float3 _e60 = g;
+    float3 ag = abs(_e60);
+    wg_peak[min(uint(tid), 63u)] = max(ag.x, max(ag.y, ag.z));
+    float _e71 = is_free;
+    wg_free[min(uint(tid), 63u)] = _e71;
+    GroupMemoryBarrierWithGroupSync();
+    uint2 loop_bound_1 = uint2(4294967295u, 4294967295u);
+    bool loop_init_1 = true;
+    while(true) {
+        if (all(loop_bound_1 == uint2(0u, 0u))) { break; }
+        loop_bound_1 -= uint2(loop_bound_1.y == 0u, 1u);
+        if (!loop_init_1) {
+            uint _e99 = s;
+            s = (_e99 >> 1u);
+        }
+        loop_init_1 = false;
+        uint _e74 = s;
+        if ((_e74 > 0u)) {
+        } else {
+            break;
+        }
+        {
+            uint _e77 = s;
+            if ((tid < _e77)) {
+                float _e83 = wg_peak[min(uint(tid), 63u)];
+                uint _e85 = s;
+                float _e88 = wg_peak[min(uint((tid + _e85)), 63u)];
+                wg_peak[min(uint(tid), 63u)] = max(_e83, _e88);
+                float _e92 = wg_free[min(uint(tid), 63u)];
+                uint _e94 = s;
+                float _e97 = wg_free[min(uint((tid + _e94)), 63u)];
+                wg_free[min(uint(tid), 63u)] = (_e92 + _e97);
+            }
+            GroupMemoryBarrierWithGroupSync();
+        }
+    }
+    float block_peak = wg_peak[0];
+    float inv_p = ((block_peak > 0.0) ? (1.0 / block_peak) : 1.0);
+    float3 _e111 = g;
+    float3 gs = (_e111 * inv_p);
+    wg_sq[min(uint(tid), 63u)] = dot(gs, gs);
+    GroupMemoryBarrierWithGroupSync();
+    uint2 loop_bound_2 = uint2(4294967295u, 4294967295u);
+    bool loop_init_2 = true;
+    while(true) {
+        if (all(loop_bound_2 == uint2(0u, 0u))) { break; }
+        loop_bound_2 -= uint2(loop_bound_2.y == 0u, 1u);
+        if (!loop_init_2) {
+            uint _e132 = s_1;
+            s_1 = (_e132 >> 1u);
+        }
+        loop_init_2 = false;
+        uint _e118 = s_1;
+        if ((_e118 > 0u)) {
+        } else {
+            break;
+        }
+        {
+            uint _e121 = s_1;
+            if ((tid < _e121)) {
+                float _e125 = wg_sq[min(uint(tid), 63u)];
+                uint _e127 = s_1;
+                float _e130 = wg_sq[min(uint((tid + _e127)), 63u)];
+                wg_sq[min(uint(tid), 63u)] = (_e125 + _e130);
+            }
+            GroupMemoryBarrierWithGroupSync();
+        }
+    }
+    if ((tid == 0u)) {
+        float _e142 = wg_sq[0];
+        float _e145 = wg_free[0];
+        reduce_stats.Store4(wid.x*16, asuint(float4(block_peak, _e142, _e145, 0.0)));
+        return;
+    } else {
+        return;
+    }
+}
+
+[numthreads(64, 1, 1)]
+void nedo_encode(uint3 gid_1 : SV_DispatchThreadID, uint3 lid_1 : SV_GroupThreadID, uint local_invocation_index_1 : SV_GroupIndex)
+{
+    [loop]
+    for (uint zero_flat_index_3 = local_invocation_index_1; zero_flat_index_3 < 1536u; zero_flat_index_3 += 64u) {
+        uint zero_index_3 = zero_flat_index_3;
+        wg_stage1_w[zero_index_3] = (float)0;
+    }
+    if (local_invocation_index_1 == 0) {
+        wg_rms = (float)0;
+    }
+    GroupMemoryBarrierWithGroupSync();
+    uint idx = (uint)0;
+    float g_peak = 0.0;
+    float total_free = 0.0;
+    uint p = 0u;
+    float sq_sum = 0.0;
+    uint p_1 = 0u;
+    float f[12] = (float[12])0;
+    float h1_[32] = (float[32])0;
+    uint o = 0u;
+    float acc = (float)0;
+    uint k = (uint)0;
+    float h0_[32] = (float[32])0;
+    float mean = 0.0;
+    uint o_1 = 0u;
+    float acc_1 = (float)0;
+    uint k_1 = (uint)0;
+    float var_sum = 0.0;
+    uint o_2 = 0u;
+    uint o_3 = 0u;
+
+    uint tid_1 = lid_1.x;
+    uint i_1 = gid_1.x;
+    idx = tid_1;
+    uint2 loop_bound_3 = uint2(4294967295u, 4294967295u);
+    bool loop_init_3 = true;
+    while(true) {
+        if (all(loop_bound_3 == uint2(0u, 0u))) { break; }
+        loop_bound_3 -= uint2(loop_bound_3.y == 0u, 1u);
+        if (!loop_init_3) {
+            uint _e15 = idx;
+            idx = (_e15 + WG_SIZE);
+        }
+        loop_init_3 = false;
+        uint _e5 = idx;
+        if ((_e5 < 1536u)) {
+        } else {
+            break;
+        }
+        {
+            uint _e9 = idx;
+            uint _e12 = idx;
+            float _e14 = asfloat(weights.Load(_e12*4));
+            wg_stage1_w[min(uint(_e9), 1535u)] = _e14;
+        }
+    }
+    if ((tid_1 == 0u)) {
+        uint2 loop_bound_4 = uint2(4294967295u, 4294967295u);
+        bool loop_init_4 = true;
+        while(true) {
+            if (all(loop_bound_4 == uint2(0u, 0u))) { break; }
+            loop_bound_4 -= uint2(loop_bound_4.y == 0u, 1u);
+            if (!loop_init_4) {
+                uint _e42 = p;
+                p = (_e42 + 1u);
+            }
+            loop_init_4 = false;
+            uint _e26 = p;
+            uint _e29 = u_nedo.num_reduce_parts;
+            if ((_e26 < _e29)) {
+            } else {
+                break;
+            }
+            {
+                uint _e32 = p;
+                float4 st = asfloat(reduce_stats.Load4(_e32*16));
+                float _e35 = g_peak;
+                g_peak = max(_e35, st.x);
+                float _e38 = total_free;
+                total_free = (_e38 + st.z);
+            }
+        }
+        float _e44 = g_peak;
+        float _e47 = g_peak;
+        float inv_gp = ((_e47 > 0.0) ? (1.0 / _e44) : 1.0);
+        uint2 loop_bound_5 = uint2(4294967295u, 4294967295u);
+        bool loop_init_5 = true;
+        while(true) {
+            if (all(loop_bound_5 == uint2(0u, 0u))) { break; }
+            loop_bound_5 -= uint2(loop_bound_5.y == 0u, 1u);
+            if (!loop_init_5) {
+                uint _e73 = p_1;
+                p_1 = (_e73 + 1u);
+            }
+            loop_init_5 = false;
+            uint _e56 = p_1;
+            uint _e59 = u_nedo.num_reduce_parts;
+            if ((_e56 < _e59)) {
+            } else {
+                break;
+            }
+            {
+                uint _e62 = p_1;
+                float4 st_1 = asfloat(reduce_stats.Load4(_e62*16));
+                float r_1 = (st_1.x * inv_gp);
+                float _e67 = sq_sum;
+                sq_sum = (_e67 + (st_1.y * (r_1 * r_1)));
+            }
+        }
+        float _e75 = sq_sum;
+        float _e76 = total_free;
+        float mean_sq = (_e75 / max((3.0 * _e76), 1.0));
+        float _e83 = g_peak;
+        wg_rms = max((_e83 * sqrt(max(mean_sq, TINY_F32_))), TINY_F32_);
+    }
+    GroupMemoryBarrierWithGroupSync();
+    uint _e92 = u_nedo.num_verts;
+    if ((i_1 >= _e92)) {
+        return;
+    }
+    float _e95 = wg_rms;
+    float inv_rms = (1.0 / _e95);
+    float4 rg = asfloat(raw_grad.Load4(i_1*16));
+    bool is_free_1 = (rg.w < 0.5);
+    float4 _e108 = asfloat(last_grad.Load4(i_1*16));
+    float3 lg = (is_free_1 ? _e108.xyz : (0.0).xxx);
+    float4 _e115 = asfloat(last_update.Load4(i_1*16));
+    float3 lu = (is_free_1 ? _e115.xyz : (0.0).xxx);
+    float4 _e120 = asfloat(log_scale.Load4(0));
+    float3 inv_scale = ((1.0).xxx / max(exp(_e120.xyz), (1.1754944e-38).xxx));
+    const float _e133 = soft_clip((rg.x * inv_rms));
+    f[0] = _e133;
+    const float _e137 = soft_clip((rg.y * inv_rms));
+    f[1] = _e137;
+    const float _e141 = soft_clip((rg.z * inv_rms));
+    f[2] = _e141;
+    const float _e145 = soft_clip((lg.x * inv_rms));
+    f[3] = _e145;
+    const float _e149 = soft_clip((lg.y * inv_rms));
+    f[4] = _e149;
+    const float _e153 = soft_clip((lg.z * inv_rms));
+    f[5] = _e153;
+    const float _e158 = soft_clip((lu.x * inv_scale.x));
+    f[6] = _e158;
+    const float _e163 = soft_clip((lu.y * inv_scale.y));
+    f[7] = _e163;
+    const float _e168 = soft_clip((lu.z * inv_scale.z));
+    f[8] = _e168;
+    f[9] = 0.0;
+    f[10] = 0.0;
+    f[11] = 0.0;
+    uint2 loop_bound_6 = uint2(4294967295u, 4294967295u);
+    bool loop_init_6 = true;
+    while(true) {
+        if (all(loop_bound_6 == uint2(0u, 0u))) { break; }
+        loop_bound_6 -= uint2(loop_bound_6.y == 0u, 1u);
+        if (!loop_init_6) {
+            uint _e217 = o;
+            o = (_e217 + 1u);
+        }
+        loop_init_6 = false;
+        uint _e178 = o;
+        if ((_e178 < W)) {
+        } else {
+            break;
+        }
+        {
+            uint _e183 = o;
+            float _e186 = wg_stage1_w[min(uint((OFF_B1_ + _e183)), 1535u)];
+            acc = _e186;
+            k = 0u;
+            uint2 loop_bound_7 = uint2(4294967295u, 4294967295u);
+            bool loop_init_7 = true;
+            while(true) {
+                if (all(loop_bound_7 == uint2(0u, 0u))) { break; }
+                loop_bound_7 -= uint2(loop_bound_7.y == 0u, 1u);
+                if (!loop_init_7) {
+                    uint _e210 = k;
+                    k = (_e210 + 1u);
+                }
+                loop_init_7 = false;
+                uint _e190 = k;
+                if ((_e190 < 9u)) {
+                } else {
+                    break;
+                }
+                {
+                    float _e193 = acc;
+                    uint _e194 = k;
+                    float _e196 = f[min(uint(_e194), 11u)];
+                    uint _e199 = k;
+                    uint _e203 = o;
+                    float _e206 = wg_stage1_w[min(uint(((OFF_W1_ + (_e199 * W)) + _e203)), 1535u)];
+                    acc = (_e193 + (_e196 * _e206));
+                }
+            }
+            uint _e212 = o;
+            float _e214 = acc;
+            const float _e215 = silu(_e214);
+            h1_[min(uint(_e212), 31u)] = _e215;
+        }
+    }
+    uint2 loop_bound_8 = uint2(4294967295u, 4294967295u);
+    bool loop_init_8 = true;
+    while(true) {
+        if (all(loop_bound_8 == uint2(0u, 0u))) { break; }
+        loop_bound_8 -= uint2(loop_bound_8.y == 0u, 1u);
+        if (!loop_init_8) {
+            uint _e265 = o_1;
+            o_1 = (_e265 + 1u);
+        }
+        loop_init_8 = false;
+        uint _e224 = o_1;
+        if ((_e224 < W)) {
+        } else {
+            break;
+        }
+        {
+            uint _e229 = o_1;
+            float _e232 = wg_stage1_w[min(uint((OFF_B2_ + _e229)), 1535u)];
+            acc_1 = _e232;
+            k_1 = 0u;
+            uint2 loop_bound_9 = uint2(4294967295u, 4294967295u);
+            bool loop_init_9 = true;
+            while(true) {
+                if (all(loop_bound_9 == uint2(0u, 0u))) { break; }
+                loop_bound_9 -= uint2(loop_bound_9.y == 0u, 1u);
+                if (!loop_init_9) {
+                    uint _e256 = k_1;
+                    k_1 = (_e256 + 1u);
+                }
+                loop_init_9 = false;
+                uint _e236 = k_1;
+                if ((_e236 < W)) {
+                } else {
+                    break;
+                }
+                {
+                    float _e239 = acc_1;
+                    uint _e240 = k_1;
+                    float _e242 = h1_[min(uint(_e240), 31u)];
+                    uint _e245 = k_1;
+                    uint _e249 = o_1;
+                    float _e252 = wg_stage1_w[min(uint(((OFF_W2_ + (_e245 * W)) + _e249)), 1535u)];
+                    acc_1 = (_e239 + (_e242 * _e252));
+                }
+            }
+            uint _e258 = o_1;
+            float _e260 = acc_1;
+            h0_[min(uint(_e258), 31u)] = _e260;
+            float _e261 = mean;
+            float _e262 = acc_1;
+            mean = (_e261 + _e262);
+        }
+    }
+    float _e267 = mean;
+    mean = (_e267 * 0.03125);
+    uint2 loop_bound_10 = uint2(4294967295u, 4294967295u);
+    bool loop_init_10 = true;
+    while(true) {
+        if (all(loop_bound_10 == uint2(0u, 0u))) { break; }
+        loop_bound_10 -= uint2(loop_bound_10.y == 0u, 1u);
+        if (!loop_init_10) {
+            uint _e286 = o_2;
+            o_2 = (_e286 + 1u);
+        }
+        loop_init_10 = false;
+        uint _e274 = o_2;
+        if ((_e274 < W)) {
+        } else {
+            break;
+        }
+        {
+            uint _e277 = o_2;
+            float _e279 = h0_[min(uint(_e277), 31u)];
+            float _e280 = mean;
+            float d = (_e279 - _e280);
+            float _e282 = var_sum;
+            var_sum = (_e282 + (d * d));
+        }
+    }
+    float _e288 = var_sum;
+    float inv_std = rsqrt(((_e288 * 0.03125) + NORM_EPS));
+    uint base = (i_1 * W);
+    uint2 loop_bound_11 = uint2(4294967295u, 4294967295u);
+    bool loop_init_11 = true;
+    while(true) {
+        if (all(loop_bound_11 == uint2(0u, 0u))) { break; }
+        loop_bound_11 -= uint2(loop_bound_11.y == 0u, 1u);
+        if (!loop_init_11) {
+            uint _e330 = o_3;
+            o_3 = (_e330 + 1u);
+        }
+        loop_init_11 = false;
+        uint _e298 = o_3;
+        if ((_e298 < W)) {
+        } else {
+            break;
+        }
+        {
+            uint _e301 = o_3;
+            float val = h0_[min(uint(_e301), 31u)];
+            uint _e305 = o_3;
+            h0_buf.Store((base + _e305)*4, asuint(val));
+            uint _e309 = o_3;
+            float _e312 = mean;
+            uint _e317 = o_3;
+            float _e320 = wg_stage1_w[min(uint((OFF_GAMMA1_ + _e317)), 1535u)];
+            uint _e324 = o_3;
+            float _e327 = wg_stage1_w[min(uint((OFF_BETA1_ + _e324)), 1535u)];
+            v_buf.Store((base + _e309)*4, asuint(((((val - _e312) * inv_std) * _e320) + _e327)));
+        }
+    }
+    return;
+}
+
+int naga_f2i32(float value) {
+    return int(clamp(value, -2147483600.0, 2147483500.0));
+}
+
+[numthreads(64, 1, 1)]
+void nedo_restrict(uint3 gid_2 : SV_DispatchThreadID)
+{
+    uint o_4 = 0u;
+
+    uint i_2 = gid_2.x;
+    uint _e4 = u_nedo.num_verts;
+    if ((i_2 >= _e4)) {
+        return;
+    }
+    uint cid = asuint(cluster_id.Load(i_2*4));
+    uint v_base = (i_2 * W);
+    uint c_base = (cid * W);
+    uint2 loop_bound_12 = uint2(4294967295u, 4294967295u);
+    bool loop_init_12 = true;
+    while(true) {
+        if (all(loop_bound_12 == uint2(0u, 0u))) { break; }
+        loop_bound_12 -= uint2(loop_bound_12.y == 0u, 1u);
+        if (!loop_init_12) {
+            uint _e33 = o_4;
+            o_4 = (_e33 + 1u);
+        }
+        loop_init_12 = false;
+        uint _e15 = o_4;
+        if ((_e15 < W)) {
+        } else {
+            break;
+        }
+        {
+            uint _e19 = o_4;
+            uint _e23 = o_4;
+            float _e26 = asfloat(v_buf.Load((v_base + _e23)*4));
+            int _e31; coarse_acc.InterlockedAdd((c_base + _e19)*4, naga_f2i32(round((_e26 * POOL_SCALE))), _e31);
+        }
+    }
+    return;
+}
+
+[numthreads(64, 1, 1)]
+void nedo_coarse1_(uint3 gid_3 : SV_DispatchThreadID)
+{
+    float cm[32] = (float[32])0;
+    uint o_5 = 0u;
+    uint e = (uint)0;
+    uint o_6 = (uint)0;
+    uint o_7 = 0u;
+    uint o_8 = 0u;
+    float acc_2 = (float)0;
+    uint k_2 = (uint)0;
+
+    uint c_6 = gid_3.x;
+    uint _e4 = u_nedo.num_clusters;
+    if ((c_6 >= _e4)) {
+        return;
+    }
+    uint start = asuint(coarse_row_ptr.Load(c_6*4));
+    uint end = asuint(coarse_row_ptr.Load((c_6 + 1u)*4));
+    float inv_deg = (1.0 / float(max((end - start), 1u)));
+    uint2 loop_bound_13 = uint2(4294967295u, 4294967295u);
+    bool loop_init_13 = true;
+    while(true) {
+        if (all(loop_bound_13 == uint2(0u, 0u))) { break; }
+        loop_bound_13 -= uint2(loop_bound_13.y == 0u, 1u);
+        if (!loop_init_13) {
+            uint _e30 = o_5;
+            o_5 = (_e30 + 1u);
+        }
+        loop_init_13 = false;
+        uint _e23 = o_5;
+        if ((_e23 < W)) {
+        } else {
+            break;
+        }
+        {
+            uint _e26 = o_5;
+            cm[min(uint(_e26), 31u)] = 0.0;
+        }
+    }
+    e = start;
+    uint2 loop_bound_14 = uint2(4294967295u, 4294967295u);
+    bool loop_init_14 = true;
+    while(true) {
+        if (all(loop_bound_14 == uint2(0u, 0u))) { break; }
+        loop_bound_14 -= uint2(loop_bound_14.y == 0u, 1u);
+        if (!loop_init_14) {
+            uint _e66 = e;
+            e = (_e66 + 1u);
+        }
+        loop_init_14 = false;
+        uint _e33 = e;
+        if ((_e33 < end)) {
+        } else {
+            break;
+        }
+        {
+            uint _e36 = e;
+            uint nb = asuint(coarse_neighbors.Load(_e36*4));
+            float _e41 = asfloat(cluster_inv_size.Load(nb*4));
+            float nb_scale = (_e41 / POOL_SCALE);
+            uint nb_base = (nb * W);
+            o_6 = 0u;
+            uint2 loop_bound_15 = uint2(4294967295u, 4294967295u);
+            bool loop_init_15 = true;
+            while(true) {
+                if (all(loop_bound_15 == uint2(0u, 0u))) { break; }
+                loop_bound_15 -= uint2(loop_bound_15.y == 0u, 1u);
+                if (!loop_init_15) {
+                    uint _e63 = o_6;
+                    o_6 = (_e63 + 1u);
+                }
+                loop_init_15 = false;
+                uint _e48 = o_6;
+                if ((_e48 < W)) {
+                } else {
+                    break;
+                }
+                {
+                    uint _e51 = o_6;
+                    float _e53 = cm[min(uint(_e51), 31u)];
+                    uint _e55 = o_6;
+                    int _e58; coarse_acc.InterlockedOr((nb_base + _e55)*4, 0, _e58);
+                    cm[min(uint(_e51), 31u)] = (_e53 + (float(_e58) * nb_scale));
+                }
+            }
+        }
+    }
+    uint2 loop_bound_16 = uint2(4294967295u, 4294967295u);
+    bool loop_init_16 = true;
+    while(true) {
+        if (all(loop_bound_16 == uint2(0u, 0u))) { break; }
+        loop_bound_16 -= uint2(loop_bound_16.y == 0u, 1u);
+        if (!loop_init_16) {
+            uint _e78 = o_7;
+            o_7 = (_e78 + 1u);
+        }
+        loop_init_16 = false;
+        uint _e70 = o_7;
+        if ((_e70 < W)) {
+        } else {
+            break;
+        }
+        {
+            uint _e73 = o_7;
+            float _e75 = cm[min(uint(_e73), 31u)];
+            cm[min(uint(_e73), 31u)] = (_e75 * inv_deg);
+        }
+    }
+    uint out_base = (c_6 * W);
+    uint2 loop_bound_17 = uint2(4294967295u, 4294967295u);
+    bool loop_init_17 = true;
+    while(true) {
+        if (all(loop_bound_17 == uint2(0u, 0u))) { break; }
+        loop_bound_17 -= uint2(loop_bound_17.y == 0u, 1u);
+        if (!loop_init_17) {
+            uint _e125 = o_8;
+            o_8 = (_e125 + 1u);
+        }
+        loop_init_17 = false;
+        uint _e84 = o_8;
+        if ((_e84 < W)) {
+        } else {
+            break;
+        }
+        {
+            uint _e89 = o_8;
+            float _e92 = asfloat(weights.Load((OFF_WC1_B + _e89)*4));
+            acc_2 = _e92;
+            k_2 = 0u;
+            uint2 loop_bound_18 = uint2(4294967295u, 4294967295u);
+            bool loop_init_18 = true;
+            while(true) {
+                if (all(loop_bound_18 == uint2(0u, 0u))) { break; }
+                loop_bound_18 -= uint2(loop_bound_18.y == 0u, 1u);
+                if (!loop_init_18) {
+                    uint _e116 = k_2;
+                    k_2 = (_e116 + 1u);
+                }
+                loop_init_18 = false;
+                uint _e96 = k_2;
+                if ((_e96 < W)) {
+                } else {
+                    break;
+                }
+                {
+                    float _e99 = acc_2;
+                    uint _e100 = k_2;
+                    float _e102 = cm[min(uint(_e100), 31u)];
+                    uint _e105 = k_2;
+                    uint _e109 = o_8;
+                    float _e112 = asfloat(weights.Load(((OFF_WC1_W + (_e105 * W)) + _e109)*4));
+                    acc_2 = (_e99 + (_e102 * _e112));
+                }
+            }
+            uint _e119 = o_8;
+            float _e122 = acc_2;
+            const float _e123 = silu(_e122);
+            coarse_h.Store((out_base + _e119)*4, asuint(_e123));
+        }
+    }
+    return;
+}
+
+[numthreads(64, 1, 1)]
+void nedo_coarse2_(uint3 gid_4 : SV_DispatchThreadID)
+{
+    float cm_1[32] = (float[32])0;
+    uint o_9 = 0u;
+    uint e_1 = (uint)0;
+    uint o_10 = (uint)0;
+    uint o_11 = 0u;
+    uint o_12 = 0u;
+    float acc_3 = (float)0;
+    uint k_3 = (uint)0;
+
+    uint c_7 = gid_4.x;
+    uint _e4 = u_nedo.num_clusters;
+    if ((c_7 >= _e4)) {
+        return;
+    }
+    uint start_1 = asuint(coarse_row_ptr.Load(c_7*4));
+    uint end_1 = asuint(coarse_row_ptr.Load((c_7 + 1u)*4));
+    float inv_deg_1 = (1.0 / float(max((end_1 - start_1), 1u)));
+    uint2 loop_bound_19 = uint2(4294967295u, 4294967295u);
+    bool loop_init_19 = true;
+    while(true) {
+        if (all(loop_bound_19 == uint2(0u, 0u))) { break; }
+        loop_bound_19 -= uint2(loop_bound_19.y == 0u, 1u);
+        if (!loop_init_19) {
+            uint _e30 = o_9;
+            o_9 = (_e30 + 1u);
+        }
+        loop_init_19 = false;
+        uint _e23 = o_9;
+        if ((_e23 < W)) {
+        } else {
+            break;
+        }
+        {
+            uint _e26 = o_9;
+            cm_1[min(uint(_e26), 31u)] = 0.0;
+        }
+    }
+    e_1 = start_1;
+    uint2 loop_bound_20 = uint2(4294967295u, 4294967295u);
+    bool loop_init_20 = true;
+    while(true) {
+        if (all(loop_bound_20 == uint2(0u, 0u))) { break; }
+        loop_bound_20 -= uint2(loop_bound_20.y == 0u, 1u);
+        if (!loop_init_20) {
+            uint _e59 = e_1;
+            e_1 = (_e59 + 1u);
+        }
+        loop_init_20 = false;
+        uint _e33 = e_1;
+        if ((_e33 < end_1)) {
+        } else {
+            break;
+        }
+        {
+            uint _e36 = e_1;
+            uint _e38 = asuint(coarse_neighbors.Load(_e36*4));
+            uint nb_base_1 = (_e38 * W);
+            o_10 = 0u;
+            uint2 loop_bound_21 = uint2(4294967295u, 4294967295u);
+            bool loop_init_21 = true;
+            while(true) {
+                if (all(loop_bound_21 == uint2(0u, 0u))) { break; }
+                loop_bound_21 -= uint2(loop_bound_21.y == 0u, 1u);
+                if (!loop_init_21) {
+                    uint _e56 = o_10;
+                    o_10 = (_e56 + 1u);
+                }
+                loop_init_21 = false;
+                uint _e43 = o_10;
+                if ((_e43 < W)) {
+                } else {
+                    break;
+                }
+                {
+                    uint _e46 = o_10;
+                    float _e48 = cm_1[min(uint(_e46), 31u)];
+                    uint _e50 = o_10;
+                    float _e53 = asfloat(coarse_h.Load((nb_base_1 + _e50)*4));
+                    cm_1[min(uint(_e46), 31u)] = (_e48 + _e53);
+                }
+            }
+        }
+    }
+    uint2 loop_bound_22 = uint2(4294967295u, 4294967295u);
+    bool loop_init_22 = true;
+    while(true) {
+        if (all(loop_bound_22 == uint2(0u, 0u))) { break; }
+        loop_bound_22 -= uint2(loop_bound_22.y == 0u, 1u);
+        if (!loop_init_22) {
+            uint _e71 = o_11;
+            o_11 = (_e71 + 1u);
+        }
+        loop_init_22 = false;
+        uint _e63 = o_11;
+        if ((_e63 < W)) {
+        } else {
+            break;
+        }
+        {
+            uint _e66 = o_11;
+            float _e68 = cm_1[min(uint(_e66), 31u)];
+            cm_1[min(uint(_e66), 31u)] = (_e68 * inv_deg_1);
+        }
+    }
+    uint out_base_1 = (c_7 * W);
+    uint2 loop_bound_23 = uint2(4294967295u, 4294967295u);
+    bool loop_init_23 = true;
+    while(true) {
+        if (all(loop_bound_23 == uint2(0u, 0u))) { break; }
+        loop_bound_23 -= uint2(loop_bound_23.y == 0u, 1u);
+        if (!loop_init_23) {
+            uint _e117 = o_12;
+            o_12 = (_e117 + 1u);
+        }
+        loop_init_23 = false;
+        uint _e77 = o_12;
+        if ((_e77 < W)) {
+        } else {
+            break;
+        }
+        {
+            uint _e82 = o_12;
+            float _e85 = asfloat(weights.Load((OFF_WC2_B + _e82)*4));
+            acc_3 = _e85;
+            k_3 = 0u;
+            uint2 loop_bound_24 = uint2(4294967295u, 4294967295u);
+            bool loop_init_24 = true;
+            while(true) {
+                if (all(loop_bound_24 == uint2(0u, 0u))) { break; }
+                loop_bound_24 -= uint2(loop_bound_24.y == 0u, 1u);
+                if (!loop_init_24) {
+                    uint _e109 = k_3;
+                    k_3 = (_e109 + 1u);
+                }
+                loop_init_24 = false;
+                uint _e89 = k_3;
+                if ((_e89 < W)) {
+                } else {
+                    break;
+                }
+                {
+                    float _e92 = acc_3;
+                    uint _e93 = k_3;
+                    float _e95 = cm_1[min(uint(_e93), 31u)];
+                    uint _e98 = k_3;
+                    uint _e102 = o_12;
+                    float _e105 = asfloat(weights.Load(((OFF_WC2_W + (_e98 * W)) + _e102)*4));
+                    acc_3 = (_e92 + (_e95 * _e105));
+                }
+            }
+            uint _e112 = o_12;
+            float _e115 = acc_3;
+            coarse_out.Store((out_base_1 + _e112)*4, asuint(_e115));
+        }
+    }
+    return;
+}
+
+[numthreads(64, 1, 1)]
+void nedo_prolong(uint3 gid_5 : SV_DispatchThreadID)
+{
+    uint o_13 = 0u;
+
+    uint i_3 = gid_5.x;
+    uint _e4 = u_nedo.num_verts;
+    if ((i_3 >= _e4)) {
+        return;
+    }
+    uint v_base_1 = (i_3 * W);
+    uint _e10 = asuint(cluster_id.Load(i_3*4));
+    uint c_base_1 = (_e10 * W);
+    uint2 loop_bound_25 = uint2(4294967295u, 4294967295u);
+    bool loop_init_25 = true;
+    while(true) {
+        if (all(loop_bound_25 == uint2(0u, 0u))) { break; }
+        loop_bound_25 -= uint2(loop_bound_25.y == 0u, 1u);
+        if (!loop_init_25) {
+            uint _e30 = o_13;
+            o_13 = (_e30 + 1u);
+        }
+        loop_init_25 = false;
+        uint _e15 = o_13;
+        if ((_e15 < W)) {
+        } else {
+            break;
+        }
+        {
+            uint _e19 = o_13;
+            float _e22 = asfloat(h0_buf.Load((v_base_1 + _e19)*4));
+            uint _e24 = o_13;
+            float _e27 = asfloat(coarse_out.Load((c_base_1 + _e24)*4));
+            h0_buf.Store((v_base_1 + _e19)*4, asuint((_e22 + _e27)));
+        }
+    }
+    return;
+}
+
+[numthreads(64, 1, 1)]
+void nedo_update(uint3 gid_6 : SV_DispatchThreadID, uint3 lid_2 : SV_GroupThreadID, uint local_invocation_index_2 : SV_GroupIndex)
+{
+    [loop]
+    for (uint zero_flat_index_4 = local_invocation_index_2; zero_flat_index_4 < 2048u; zero_flat_index_4 += 64u) {
+        uint zero_index_4 = zero_flat_index_4;
+        wg_pool_local[zero_index_4] = (float)0;
+    }
+    GroupMemoryBarrierWithGroupSync();
+    float h_ln[32] = (float[32])0;
+    uint c = 0u;
+    float m[32] = (float[32])0;
+    uint c_1 = 0u;
+    uint e_2 = (uint)0;
+    uint c_2 = (uint)0;
+    uint c_3 = 0u;
+    float r[32] = (float[32])0;
+    float r_mean = 0.0;
+    uint o_14 = 0u;
+    float acc_4 = (float)0;
+    uint k_4 = (uint)0;
+    float r_var = 0.0;
+    uint o_15 = 0u;
+    float r_ln[32] = (float[32])0;
+    uint o_16 = 0u;
+    float mid[64] = (float[64])0;
+    uint o_17 = 0u;
+    float acc_5 = (float)0;
+    uint k_5 = (uint)0;
+    float h_out[32] = (float[32])0;
+    float h_mean = 0.0;
+    uint o_18 = 0u;
+    float acc_6 = (float)0;
+    uint k_6 = (uint)0;
+    float h_var = 0.0;
+    uint o_19 = 0u;
+    uint o_20 = 0u;
+    float dh[32] = (float[32])0;
+    uint o_21 = 0u;
+    float acc_7 = (float)0;
+    uint k_7 = (uint)0;
+    float3 d3_ = (float3)0;
+    uint k_8 = 0u;
+    uint c_4 = 0u;
+    float sum = 0.0;
+    uint t = 0u;
+
+    uint i_4 = gid_6.x;
+    uint tid_2 = lid_2.x;
+    uint _e6 = u_nedo.num_verts;
+    bool is_active = (i_4 < _e6);
+    uint2 loop_bound_26 = uint2(4294967295u, 4294967295u);
+    bool loop_init_26 = true;
+    while(true) {
+        if (all(loop_bound_26 == uint2(0u, 0u))) { break; }
+        loop_bound_26 -= uint2(loop_bound_26.y == 0u, 1u);
+        if (!loop_init_26) {
+            uint _e18 = c;
+            c = (_e18 + 1u);
+        }
+        loop_init_26 = false;
+        uint _e11 = c;
+        if ((_e11 < W)) {
+        } else {
+            break;
+        }
+        {
+            uint _e14 = c;
+            h_ln[min(uint(_e14), 31u)] = 0.0;
+        }
+    }
+    if (is_active) {
+        uint start_2 = asuint(csr_row_ptr.Load(i_4*4));
+        uint end_2 = asuint(csr_row_ptr.Load((i_4 + 1u)*4));
+        float inv_deg_2 = (1.0 / float(max((end_2 - start_2), 1u)));
+        uint2 loop_bound_27 = uint2(4294967295u, 4294967295u);
+        bool loop_init_27 = true;
+        while(true) {
+            if (all(loop_bound_27 == uint2(0u, 0u))) { break; }
+            loop_bound_27 -= uint2(loop_bound_27.y == 0u, 1u);
+            if (!loop_init_27) {
+                uint _e44 = c_1;
+                c_1 = (_e44 + 1u);
+            }
+            loop_init_27 = false;
+            uint _e37 = c_1;
+            if ((_e37 < W)) {
+            } else {
+                break;
+            }
+            {
+                uint _e40 = c_1;
+                m[min(uint(_e40), 31u)] = 0.0;
+            }
+        }
+        e_2 = start_2;
+        uint2 loop_bound_28 = uint2(4294967295u, 4294967295u);
+        bool loop_init_28 = true;
+        while(true) {
+            if (all(loop_bound_28 == uint2(0u, 0u))) { break; }
+            loop_bound_28 -= uint2(loop_bound_28.y == 0u, 1u);
+            if (!loop_init_28) {
+                uint _e73 = e_2;
+                e_2 = (_e73 + 1u);
+            }
+            loop_init_28 = false;
+            uint _e47 = e_2;
+            if ((_e47 < end_2)) {
+            } else {
+                break;
+            }
+            {
+                uint _e50 = e_2;
+                uint _e52 = asuint(csr_neighbors.Load(_e50*4));
+                uint nb_base_2 = (_e52 * W);
+                c_2 = 0u;
+                uint2 loop_bound_29 = uint2(4294967295u, 4294967295u);
+                bool loop_init_29 = true;
+                while(true) {
+                    if (all(loop_bound_29 == uint2(0u, 0u))) { break; }
+                    loop_bound_29 -= uint2(loop_bound_29.y == 0u, 1u);
+                    if (!loop_init_29) {
+                        uint _e70 = c_2;
+                        c_2 = (_e70 + 1u);
+                    }
+                    loop_init_29 = false;
+                    uint _e57 = c_2;
+                    if ((_e57 < W)) {
+                    } else {
+                        break;
+                    }
+                    {
+                        uint _e60 = c_2;
+                        float _e62 = m[min(uint(_e60), 31u)];
+                        uint _e64 = c_2;
+                        float _e67 = asfloat(v_buf.Load((nb_base_2 + _e64)*4));
+                        m[min(uint(_e60), 31u)] = (_e62 + _e67);
+                    }
+                }
+            }
+        }
+        uint2 loop_bound_30 = uint2(4294967295u, 4294967295u);
+        bool loop_init_30 = true;
+        while(true) {
+            if (all(loop_bound_30 == uint2(0u, 0u))) { break; }
+            loop_bound_30 -= uint2(loop_bound_30.y == 0u, 1u);
+            if (!loop_init_30) {
+                uint _e85 = c_3;
+                c_3 = (_e85 + 1u);
+            }
+            loop_init_30 = false;
+            uint _e77 = c_3;
+            if ((_e77 < W)) {
+            } else {
+                break;
+            }
+            {
+                uint _e80 = c_3;
+                float _e82 = m[min(uint(_e80), 31u)];
+                m[min(uint(_e80), 31u)] = (_e82 * inv_deg_2);
+            }
+        }
+        uint base_1 = (i_4 * W);
+        uint2 loop_bound_31 = uint2(4294967295u, 4294967295u);
+        bool loop_init_31 = true;
+        while(true) {
+            if (all(loop_bound_31 == uint2(0u, 0u))) { break; }
+            loop_bound_31 -= uint2(loop_bound_31.y == 0u, 1u);
+            if (!loop_init_31) {
+                uint _e141 = o_14;
+                o_14 = (_e141 + 1u);
+            }
+            loop_init_31 = false;
+            uint _e94 = o_14;
+            if ((_e94 < W)) {
+            } else {
+                break;
+            }
+            {
+                uint _e98 = o_14;
+                float _e101 = asfloat(h0_buf.Load((base_1 + _e98)*4));
+                uint _e104 = o_14;
+                float _e107 = asfloat(weights.Load((OFF_PROJ_B + _e104)*4));
+                acc_4 = (_e101 + _e107);
+                k_4 = 0u;
+                uint2 loop_bound_32 = uint2(4294967295u, 4294967295u);
+                bool loop_init_32 = true;
+                while(true) {
+                    if (all(loop_bound_32 == uint2(0u, 0u))) { break; }
+                    loop_bound_32 -= uint2(loop_bound_32.y == 0u, 1u);
+                    if (!loop_init_32) {
+                        uint _e132 = k_4;
+                        k_4 = (_e132 + 1u);
+                    }
+                    loop_init_32 = false;
+                    uint _e112 = k_4;
+                    if ((_e112 < W)) {
+                    } else {
+                        break;
+                    }
+                    {
+                        float _e115 = acc_4;
+                        uint _e116 = k_4;
+                        float _e118 = m[min(uint(_e116), 31u)];
+                        uint _e121 = k_4;
+                        uint _e125 = o_14;
+                        float _e128 = asfloat(weights.Load(((OFF_PROJ_W + (_e121 * W)) + _e125)*4));
+                        acc_4 = (_e115 + (_e118 * _e128));
+                    }
+                }
+                uint _e134 = o_14;
+                float _e136 = acc_4;
+                r[min(uint(_e134), 31u)] = _e136;
+                float _e137 = r_mean;
+                float _e138 = acc_4;
+                r_mean = (_e137 + _e138);
+            }
+        }
+        float _e143 = r_mean;
+        r_mean = (_e143 * 0.03125);
+        uint2 loop_bound_33 = uint2(4294967295u, 4294967295u);
+        bool loop_init_33 = true;
+        while(true) {
+            if (all(loop_bound_33 == uint2(0u, 0u))) { break; }
+            loop_bound_33 -= uint2(loop_bound_33.y == 0u, 1u);
+            if (!loop_init_33) {
+                uint _e162 = o_15;
+                o_15 = (_e162 + 1u);
+            }
+            loop_init_33 = false;
+            uint _e150 = o_15;
+            if ((_e150 < W)) {
+            } else {
+                break;
+            }
+            {
+                uint _e153 = o_15;
+                float _e155 = r[min(uint(_e153), 31u)];
+                float _e156 = r_mean;
+                float d_1 = (_e155 - _e156);
+                float _e158 = r_var;
+                r_var = (_e158 + (d_1 * d_1));
+            }
+        }
+        float _e164 = r_var;
+        float r_inv_std = rsqrt(((_e164 * 0.03125) + NORM_EPS));
+        uint2 loop_bound_34 = uint2(4294967295u, 4294967295u);
+        bool loop_init_34 = true;
+        while(true) {
+            if (all(loop_bound_34 == uint2(0u, 0u))) { break; }
+            loop_bound_34 -= uint2(loop_bound_34.y == 0u, 1u);
+            if (!loop_init_34) {
+                uint _e185 = o_16;
+                o_16 = (_e185 + 1u);
+            }
+            loop_init_34 = false;
+            uint _e173 = o_16;
+            if ((_e173 < W)) {
+            } else {
+                break;
+            }
+            {
+                uint _e176 = o_16;
+                uint _e178 = o_16;
+                float _e180 = r[min(uint(_e178), 31u)];
+                float _e181 = r_mean;
+                r_ln[min(uint(_e176), 31u)] = ((_e180 - _e181) * r_inv_std);
+            }
+        }
+        uint2 loop_bound_35 = uint2(4294967295u, 4294967295u);
+        bool loop_init_35 = true;
+        while(true) {
+            if (all(loop_bound_35 == uint2(0u, 0u))) { break; }
+            loop_bound_35 -= uint2(loop_bound_35.y == 0u, 1u);
+            if (!loop_init_35) {
+                uint _e229 = o_17;
+                o_17 = (_e229 + 1u);
+            }
+            loop_init_35 = false;
+            uint _e190 = o_17;
+            if ((_e190 < HIDDEN)) {
+            } else {
+                break;
+            }
+            {
+                uint _e195 = o_17;
+                float _e198 = asfloat(weights.Load((OFF_B3_ + _e195)*4));
+                acc_5 = _e198;
+                k_5 = 0u;
+                uint2 loop_bound_36 = uint2(4294967295u, 4294967295u);
+                bool loop_init_36 = true;
+                while(true) {
+                    if (all(loop_bound_36 == uint2(0u, 0u))) { break; }
+                    loop_bound_36 -= uint2(loop_bound_36.y == 0u, 1u);
+                    if (!loop_init_36) {
+                        uint _e222 = k_5;
+                        k_5 = (_e222 + 1u);
+                    }
+                    loop_init_36 = false;
+                    uint _e202 = k_5;
+                    if ((_e202 < W)) {
+                    } else {
+                        break;
+                    }
+                    {
+                        float _e205 = acc_5;
+                        uint _e206 = k_5;
+                        float _e208 = r_ln[min(uint(_e206), 31u)];
+                        uint _e211 = k_5;
+                        uint _e215 = o_17;
+                        float _e218 = asfloat(weights.Load(((OFF_W3_ + (_e211 * HIDDEN)) + _e215)*4));
+                        acc_5 = (_e205 + (_e208 * _e218));
+                    }
+                }
+                uint _e224 = o_17;
+                float _e226 = acc_5;
+                const float _e227 = gelu(_e226);
+                mid[min(uint(_e224), 63u)] = _e227;
+            }
+        }
+        uint2 loop_bound_37 = uint2(4294967295u, 4294967295u);
+        bool loop_init_37 = true;
+        while(true) {
+            if (all(loop_bound_37 == uint2(0u, 0u))) { break; }
+            loop_bound_37 -= uint2(loop_bound_37.y == 0u, 1u);
+            if (!loop_init_37) {
+                uint _e281 = o_18;
+                o_18 = (_e281 + 1u);
+            }
+            loop_init_37 = false;
+            uint _e236 = o_18;
+            if ((_e236 < W)) {
+            } else {
+                break;
+            }
+            {
+                uint _e239 = o_18;
+                float _e241 = r[min(uint(_e239), 31u)];
+                uint _e244 = o_18;
+                float _e247 = asfloat(weights.Load((OFF_B4_ + _e244)*4));
+                acc_6 = (_e241 + _e247);
+                k_6 = 0u;
+                uint2 loop_bound_38 = uint2(4294967295u, 4294967295u);
+                bool loop_init_38 = true;
+                while(true) {
+                    if (all(loop_bound_38 == uint2(0u, 0u))) { break; }
+                    loop_bound_38 -= uint2(loop_bound_38.y == 0u, 1u);
+                    if (!loop_init_38) {
+                        uint _e272 = k_6;
+                        k_6 = (_e272 + 1u);
+                    }
+                    loop_init_38 = false;
+                    uint _e252 = k_6;
+                    if ((_e252 < HIDDEN)) {
+                    } else {
+                        break;
+                    }
+                    {
+                        float _e255 = acc_6;
+                        uint _e256 = k_6;
+                        float _e258 = mid[min(uint(_e256), 63u)];
+                        uint _e261 = k_6;
+                        uint _e265 = o_18;
+                        float _e268 = asfloat(weights.Load(((OFF_W4_ + (_e261 * W)) + _e265)*4));
+                        acc_6 = (_e255 + (_e258 * _e268));
+                    }
+                }
+                uint _e274 = o_18;
+                float _e276 = acc_6;
+                h_out[min(uint(_e274), 31u)] = _e276;
+                float _e277 = h_mean;
+                float _e278 = acc_6;
+                h_mean = (_e277 + _e278);
+            }
+        }
+        float _e283 = h_mean;
+        h_mean = (_e283 * 0.03125);
+        uint2 loop_bound_39 = uint2(4294967295u, 4294967295u);
+        bool loop_init_39 = true;
+        while(true) {
+            if (all(loop_bound_39 == uint2(0u, 0u))) { break; }
+            loop_bound_39 -= uint2(loop_bound_39.y == 0u, 1u);
+            if (!loop_init_39) {
+                uint _e302 = o_19;
+                o_19 = (_e302 + 1u);
+            }
+            loop_init_39 = false;
+            uint _e290 = o_19;
+            if ((_e290 < W)) {
+            } else {
+                break;
+            }
+            {
+                uint _e293 = o_19;
+                float _e295 = h_out[min(uint(_e293), 31u)];
+                float _e296 = h_mean;
+                float d_2 = (_e295 - _e296);
+                float _e298 = h_var;
+                h_var = (_e298 + (d_2 * d_2));
+            }
+        }
+        float _e304 = h_var;
+        float h_inv_std = rsqrt(((_e304 * 0.03125) + NORM_EPS));
+        uint2 loop_bound_40 = uint2(4294967295u, 4294967295u);
+        bool loop_init_40 = true;
+        while(true) {
+            if (all(loop_bound_40 == uint2(0u, 0u))) { break; }
+            loop_bound_40 -= uint2(loop_bound_40.y == 0u, 1u);
+            if (!loop_init_40) {
+                uint _e324 = o_20;
+                o_20 = (_e324 + 1u);
+            }
+            loop_init_40 = false;
+            uint _e312 = o_20;
+            if ((_e312 < W)) {
+            } else {
+                break;
+            }
+            {
+                uint _e315 = o_20;
+                uint _e317 = o_20;
+                float _e319 = h_out[min(uint(_e317), 31u)];
+                float _e320 = h_mean;
+                h_ln[min(uint(_e315), 31u)] = ((_e319 - _e320) * h_inv_std);
+            }
+        }
+        uint2 loop_bound_41 = uint2(4294967295u, 4294967295u);
+        bool loop_init_41 = true;
+        while(true) {
+            if (all(loop_bound_41 == uint2(0u, 0u))) { break; }
+            loop_bound_41 -= uint2(loop_bound_41.y == 0u, 1u);
+            if (!loop_init_41) {
+                uint _e368 = o_21;
+                o_21 = (_e368 + 1u);
+            }
+            loop_init_41 = false;
+            uint _e329 = o_21;
+            if ((_e329 < W)) {
+            } else {
+                break;
+            }
+            {
+                uint _e334 = o_21;
+                float _e337 = asfloat(weights.Load((OFF_D1_B + _e334)*4));
+                acc_7 = _e337;
+                k_7 = 0u;
+                uint2 loop_bound_42 = uint2(4294967295u, 4294967295u);
+                bool loop_init_42 = true;
+                while(true) {
+                    if (all(loop_bound_42 == uint2(0u, 0u))) { break; }
+                    loop_bound_42 -= uint2(loop_bound_42.y == 0u, 1u);
+                    if (!loop_init_42) {
+                        uint _e361 = k_7;
+                        k_7 = (_e361 + 1u);
+                    }
+                    loop_init_42 = false;
+                    uint _e341 = k_7;
+                    if ((_e341 < W)) {
+                    } else {
+                        break;
+                    }
+                    {
+                        float _e344 = acc_7;
+                        uint _e345 = k_7;
+                        float _e347 = h_ln[min(uint(_e345), 31u)];
+                        uint _e350 = k_7;
+                        uint _e354 = o_21;
+                        float _e357 = asfloat(weights.Load(((OFF_D1_W + (_e350 * W)) + _e354)*4));
+                        acc_7 = (_e344 + (_e347 * _e357));
+                    }
+                }
+                uint _e363 = o_21;
+                float _e365 = acc_7;
+                const float _e366 = silu(_e365);
+                dh[min(uint(_e363), 31u)] = _e366;
+            }
+        }
+        float _e372 = asfloat(weights.Load(31872));
+        float _e375 = asfloat(weights.Load(31876));
+        float _e378 = asfloat(weights.Load(31880));
+        d3_ = float3(_e372, _e375, _e378);
+        uint2 loop_bound_43 = uint2(4294967295u, 4294967295u);
+        bool loop_init_43 = true;
+        while(true) {
+            if (all(loop_bound_43 == uint2(0u, 0u))) { break; }
+            loop_bound_43 -= uint2(loop_bound_43.y == 0u, 1u);
+            if (!loop_init_43) {
+                uint _e420 = k_8;
+                k_8 = (_e420 + 1u);
+            }
+            loop_init_43 = false;
+            uint _e383 = k_8;
+            if ((_e383 < W)) {
+            } else {
+                break;
+            }
+            {
+                uint _e386 = k_8;
+                float v = dh[min(uint(_e386), 31u)];
+                uint _e390 = k_8;
+                uint row = (OFF_D2_W + (_e390 * 4u));
+                float _e395 = d3_.x;
+                float _e398 = asfloat(weights.Load(row*4));
+                d3_.x = (_e395 + (v * _e398));
+                float _e402 = d3_.y;
+                float _e407 = asfloat(weights.Load((row + 1u)*4));
+                d3_.y = (_e402 + (v * _e407));
+                float _e411 = d3_.z;
+                float _e416 = asfloat(weights.Load((row + 2u)*4));
+                d3_.z = (_e411 + (v * _e416));
+            }
+        }
+        float _e425 = d3_.x;
+        const float _e426 = safe_tanh(_e425);
+        float _e428 = d3_.y;
+        const float _e429 = safe_tanh(_e428);
+        float _e431 = d3_.z;
+        const float _e432 = safe_tanh(_e431);
+        dir_buf.Store4(i_4*16, asuint(float4(_e426, _e429, _e432, 1.0)));
+    }
+    uint pbase = (tid_2 * W);
+    uint2 loop_bound_44 = uint2(4294967295u, 4294967295u);
+    bool loop_init_44 = true;
+    while(true) {
+        if (all(loop_bound_44 == uint2(0u, 0u))) { break; }
+        loop_bound_44 -= uint2(loop_bound_44.y == 0u, 1u);
+        if (!loop_init_44) {
+            uint _e450 = c_4;
+            c_4 = (_e450 + 1u);
+        }
+        loop_init_44 = false;
+        uint _e439 = c_4;
+        if ((_e439 < W)) {
+        } else {
+            break;
+        }
+        {
+            uint _e443 = c_4;
+            uint _e446 = c_4;
+            float _e448 = h_ln[min(uint(_e446), 31u)];
+            wg_pool_local[min(uint((pbase + _e443)), 2047u)] = _e448;
+        }
+    }
+    GroupMemoryBarrierWithGroupSync();
+    if ((tid_2 < W)) {
+        uint2 loop_bound_45 = uint2(4294967295u, 4294967295u);
+        bool loop_init_45 = true;
+        while(true) {
+            if (all(loop_bound_45 == uint2(0u, 0u))) { break; }
+            loop_bound_45 -= uint2(loop_bound_45.y == 0u, 1u);
+            if (!loop_init_45) {
+                uint _e471 = t;
+                t = (_e471 + 1u);
+            }
+            loop_init_45 = false;
+            uint _e458 = t;
+            if ((_e458 < WG_SIZE)) {
+            } else {
+                break;
+            }
+            {
+                float _e461 = sum;
+                uint _e463 = t;
+                float _e468 = wg_pool_local[min(uint(((_e463 * W) + tid_2)), 2047u)];
+                sum = (_e461 + _e468);
+            }
+        }
+        float _e475 = sum;
+        int _e480; pool_acc.InterlockedAdd(tid_2*4, naga_f2i32(round((_e475 * POOL_SCALE))), _e480);
+        return;
+    } else {
+        return;
+    }
+}
+
+[numthreads(64, 1, 1)]
+void nedo_finish(uint3 gid_7 : SV_DispatchThreadID, uint3 lid_3 : SV_GroupThreadID, uint3 wid_1 : SV_GroupID, uint local_invocation_index_3 : SV_GroupIndex)
+{
+    if (local_invocation_index_3 == 0) {
+        wg_next_scale = (float3)0;
+    }
+    GroupMemoryBarrierWithGroupSync();
+    float pooled[32] = (float[32])0;
+    uint c_5 = 0u;
+    float sh[32] = (float[32])0;
+    uint o_22 = 0u;
+    float acc_8 = (float)0;
+    uint k_9 = (uint)0;
+    float3 z = (float3)0;
+    uint k_10 = 0u;
+
+    uint tid_3 = lid_3.x;
+    uint i_5 = gid_7.x;
+    if ((tid_3 == 0u)) {
+        uint _e10 = u_nedo.num_verts;
+        float inv_n = (1.0 / (POOL_SCALE * float(max(_e10, 1u))));
+        uint2 loop_bound_46 = uint2(4294967295u, 4294967295u);
+        bool loop_init_46 = true;
+        while(true) {
+            if (all(loop_bound_46 == uint2(0u, 0u))) { break; }
+            loop_bound_46 -= uint2(loop_bound_46.y == 0u, 1u);
+            if (!loop_init_46) {
+                uint _e32 = c_5;
+                c_5 = (_e32 + 1u);
+            }
+            loop_init_46 = false;
+            uint _e20 = c_5;
+            if ((_e20 < W)) {
+            } else {
+                break;
+            }
+            {
+                uint _e23 = c_5;
+                uint _e26 = c_5;
+                int _e28; pool_acc.InterlockedOr(_e26*4, 0, _e28);
+                pooled[min(uint(_e23), 31u)] = (float(_e28) * inv_n);
+            }
+        }
+        uint2 loop_bound_47 = uint2(4294967295u, 4294967295u);
+        bool loop_init_47 = true;
+        while(true) {
+            if (all(loop_bound_47 == uint2(0u, 0u))) { break; }
+            loop_bound_47 -= uint2(loop_bound_47.y == 0u, 1u);
+            if (!loop_init_47) {
+                uint _e76 = o_22;
+                o_22 = (_e76 + 1u);
+            }
+            loop_init_47 = false;
+            uint _e37 = o_22;
+            if ((_e37 < W)) {
+            } else {
+                break;
+            }
+            {
+                uint _e42 = o_22;
+                float _e45 = asfloat(weights.Load((OFF_S1_B + _e42)*4));
+                acc_8 = _e45;
+                k_9 = 0u;
+                uint2 loop_bound_48 = uint2(4294967295u, 4294967295u);
+                bool loop_init_48 = true;
+                while(true) {
+                    if (all(loop_bound_48 == uint2(0u, 0u))) { break; }
+                    loop_bound_48 -= uint2(loop_bound_48.y == 0u, 1u);
+                    if (!loop_init_48) {
+                        uint _e69 = k_9;
+                        k_9 = (_e69 + 1u);
+                    }
+                    loop_init_48 = false;
+                    uint _e49 = k_9;
+                    if ((_e49 < W)) {
+                    } else {
+                        break;
+                    }
+                    {
+                        float _e52 = acc_8;
+                        uint _e53 = k_9;
+                        float _e55 = pooled[min(uint(_e53), 31u)];
+                        uint _e58 = k_9;
+                        uint _e62 = o_22;
+                        float _e65 = asfloat(weights.Load(((OFF_S1_W + (_e58 * W)) + _e62)*4));
+                        acc_8 = (_e52 + (_e55 * _e65));
+                    }
+                }
+                uint _e71 = o_22;
+                float _e73 = acc_8;
+                const float _e74 = silu(_e73);
+                sh[min(uint(_e71), 31u)] = _e74;
+            }
+        }
+        float _e80 = asfloat(weights.Load(36624));
+        float _e83 = asfloat(weights.Load(36628));
+        float _e86 = asfloat(weights.Load(36632));
+        z = float3(_e80, _e83, _e86);
+        uint2 loop_bound_49 = uint2(4294967295u, 4294967295u);
+        bool loop_init_49 = true;
+        while(true) {
+            if (all(loop_bound_49 == uint2(0u, 0u))) { break; }
+            loop_bound_49 -= uint2(loop_bound_49.y == 0u, 1u);
+            if (!loop_init_49) {
+                uint _e128 = k_10;
+                k_10 = (_e128 + 1u);
+            }
+            loop_init_49 = false;
+            uint _e91 = k_10;
+            if ((_e91 < W)) {
+            } else {
+                break;
+            }
+            {
+                uint _e94 = k_10;
+                float v_1 = sh[min(uint(_e94), 31u)];
+                uint _e98 = k_10;
+                uint row_1 = (OFF_S2_W + (_e98 * 4u));
+                float _e103 = z.x;
+                float _e106 = asfloat(weights.Load(row_1*4));
+                z.x = (_e103 + (v_1 * _e106));
+                float _e110 = z.y;
+                float _e115 = asfloat(weights.Load((row_1 + 1u)*4));
+                z.y = (_e110 + (v_1 * _e115));
+                float _e119 = z.z;
+                float _e124 = asfloat(weights.Load((row_1 + 2u)*4));
+                z.z = (_e119 + (v_1 * _e124));
+            }
+        }
+        float _e131 = z.x;
+        const float _e134 = safe_tanh((_e131 * 0.5));
+        float _e140 = z.y;
+        const float _e143 = safe_tanh((_e140 * 0.5));
+        float _e149 = z.z;
+        const float _e152 = safe_tanh((_e149 * 0.5));
+        float3 ctrl = float3(((2.0 * _e134) - 1.0), ((2.0 * _e143) - 1.0), ((2.0 * _e152) - 1.0));
+        float4 _e160 = asfloat(log_scale.Load4(0));
+        float3 next_ls = clamp((_e160.xyz + ctrl), (-11.5).xxx, (0.5).xxx);
+        if ((wid_1.x == 0u)) {
+            log_scale.Store4(16, asuint(float4(next_ls, 0.0)));
+        }
+        wg_next_scale = exp(next_ls);
+    }
+    GroupMemoryBarrierWithGroupSync();
+    uint _e179 = u_nedo.num_verts;
+    if ((i_5 < _e179)) {
+        float _e184 = asfloat(raw_grad.Load(12+i_5*16));
+        float free_mask = ((_e184 < 0.5) ? 1.0 : 0.0);
+        float4 d_3 = asfloat(dir_buf.Load4(i_5*16));
+        float3 _e196 = wg_next_scale;
+        update_out.Store4(i_5*16, asuint(float4(((_e196 * d_3.xyz) * free_mask), free_mask)));
+        return;
+    } else {
+        return;
+    }
+}
