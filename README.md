@@ -56,12 +56,14 @@ blendshape/topology rebuilding and production character integration are not
 included. Metal, Vulkan, consoles, mobile and XR are unverified. This package
 does not implement liquid, glass fracture, volumetric soft bodies or dents.
 
-**Known failure:** our separate animated trenchcoat evaluation remained badly
+**Known TinyNeDO v3 failure:** our separate animated trenchcoat evaluation remained badly
 deformed after anchor correction and increased solver work. At the tried settings,
 p99 edge stretch was 9.63× (2×8), 5.90× (4×16) or 6.45× (stiffer 2×8), compared with
 1.28× for the existing CPU solver. The 4×16 case took about 37 ms GPU in WebGPU.
 It is not suitable for that coat at those settings. This does not establish a
-failure of the general NeDO method. No game solver or game garment is included here.
+failure of the general NeDO method. Official NeDO has not yet been tested on our
+garments; these coat measurements apply only to TinyNeDO v3. No game solver or
+game garment is included here.
 
 ## Validation and cost
 
