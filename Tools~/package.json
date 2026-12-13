@@ -2,5 +2,8 @@
   "name": "neural-cloth-build-tools",
   "private": true,
   "type": "module",
-  "devDependencies": { "naga-wasm": "31.1.0" }
+  "devDependencies": {
+    "naga-wasm": "31.1.0",
+    "puppeteer-core": "25.12.0"
+  }
 }

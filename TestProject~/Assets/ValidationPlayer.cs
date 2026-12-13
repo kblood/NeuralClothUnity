@@ -5,6 +5,7 @@ using System.IO;
 using UnityEngine;
 using NeuralCloth.Samples;
 
+[DefaultExecutionOrder(-1000)]
 public sealed class ValidationPlayer : MonoBehaviour
 {
     [Serializable] private sealed class Result
@@ -19,6 +20,13 @@ public sealed class ValidationPlayer : MonoBehaviour
         var args = Environment.GetCommandLineArgs(); int oi = Array.IndexOf(args, "--output");
         if (oi < 0) yield break;
         string output = args[oi + 1]; Directory.CreateDirectory(output);
+        if (Array.IndexOf(args, "--parity") >= 0)
+        {
+            GetComponent<ClothDemo>().enabled = false;
+            try { ParityPlayer.Run(output); Application.Quit(0); }
+            catch (Exception e) { Debug.LogException(e); File.WriteAllText(Path.Combine(output, "error.txt"), e.Message); Application.Quit(1); }
+            yield break;
+        }
         yield return null;
         var demo = GetComponent<ClothDemo>();
         for (int i = 0; i < 180; i++) yield return null;
